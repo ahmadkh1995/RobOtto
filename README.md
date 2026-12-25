@@ -30,6 +30,10 @@ A walking and flying robot with two octopus-style arms. It is designed in Autode
 
 The full model is in [`cad/robotto.f3d`](cad/robotto.f3d).
 
+## How it moves
+
+<p align="center"><img src="docs/images/robot_motion.gif" alt="The robot walking, moving its octopus arms, then unfolding, spinning and folding its propellers" width="520"></p>
+
 ## The simulation (MuJoCo)
 
 <table>
