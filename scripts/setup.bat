@@ -15,6 +15,12 @@ if not exist ".env\python.exe" (
 )
 call "%CONDA%" activate "%CD%\.env" || goto fail
 python -m pip install --upgrade -r requirements.txt || goto fail
+echo Downloading the speech model (only once, several hundred MB)...
+python -c "import os; from faster_whisper import WhisperModel; size = os.environ.get('WHISPER_MODEL') or ('small.en' if (os.cpu_count() or 4) >= 8 else 'base.en'); WhisperModel(size, device='cpu', compute_type='int8')" || goto fail
+echo.
+echo Ready. Double-click run.bat to start the robot.
+if not "%1"=="nopause" pause
+exit /b 0
 :fail
 echo.
 echo Setup failed. The messages above say why.
