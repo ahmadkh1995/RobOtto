@@ -33,6 +33,11 @@ class Thing:
 
 
 # name -> how to hold it: hands needed, grip height above its base, finger radius
+GRIP = dict(banana=(1, 0.024, 0.022), apple=(1, 0.048, 0.043), orange=(1, 0.05, 0.045), cup=(1, 0.078, 0.041), bottle=(1, 0.215, 0.019),
+            phone=(1, 0.012, 0.039), shoe=(1, 0.09, 0.046), vase=(1, 0.19, 0.03), clock=(1, 0.15, 0.03), bag=(1, 0.36, 0.016),
+            book=(2, 0.022, 0.018), bowl=(2, 0.045, 0.014), laptop=(2, 0.014, 0.014), ball=(2, 0.11, 0.022), pillow=(2, 0.12, 0.022))
+
+
 mujoco.mj_forward(m, d)
 THINGS = [Thing(b) for b in range(m.nbody) if body_name(b).startswith('obj:')]
 
