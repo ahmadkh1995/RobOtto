@@ -15,7 +15,7 @@ RAYS = 600                                   # rays per step
 
 CLOUD = 7000                                 # points shown in the small LiDAR view
 
-scan = dict(n=0, cloud=np.zeros((0, 3)), image=np.full((22, 120, 3), 18, np.uint8), new=[])
+scan = dict(n=0, cloud=np.zeros((0, 3)), image=np.full((22, 120, 3), 14, np.uint8), new=[])
 
 
 def lidar_scan():
@@ -32,27 +32,27 @@ def lidar_scan():
     for v, c, rw in zip(local @ d.site_xmat[LIDAR].reshape(3, 3).T, col, row):
         r = mujoco.mj_ray(m, d, origin, v, SEE, 1, TORSO, gid)
         if r >= 0 and m.geom_bodyid[gid[0]] > 0 and GEOM_OBJECT[gid[0]] < 0:      # its own legs, arms or propellers: filtered out
-            scan['image'][rw, c] = (95, 40, 120)
+            scan['image'][rw, c] = (38, 43, 54)
         elif 0.1 < r < 8:
             hits.append(origin + r * v)
             near = max(0.0, 1 - r / 4.5)
-            scan['image'][rw, c] = (int(60 + 195 * near), int(60 + 150 * near), int(70 + 40 * near))
+            scan['image'][rw, c] = (int(34 + 150 * near), int(52 + 170 * near), int(86 + 169 * near))
         else:
-            scan['image'][rw, c] = 18
+            scan['image'][rw, c] = 14
     if hits:
         scan['cloud'] = np.vstack([scan['cloud'], hits])[-CLOUD:]
         scan['new'] = scan['new'][-30:] + [(origin, np.array(hits))]      # for the map
 
 HEIGHTS = np.array([0.0, 0.05, 0.3, 0.6, 0.9, 1.2])
 
-COLOURS = np.array([(60, 90, 170), (50, 170, 200), (80, 210, 110), (240, 220, 70), (250, 140, 40), (240, 60, 60)])
+COLOURS = np.array([(52, 78, 128), (66, 118, 196), (84, 170, 214), (128, 214, 200), (204, 222, 236), (240, 196, 122)])
 
 
 def lidar_panel():
     """440 x 440 picture: what the LiDAR sees. Top: point cloud, robot's front pointing up.
-    Bottom: the full 360 degrees unrolled (front in the middle); purple = blocked by the robot itself."""
+    Bottom: the full 360 degrees unrolled (front in the middle); grey = blocked by the robot itself."""
     W, H = 440, 440
-    img = np.full((H, W, 3), 14, np.uint8)
+    img = np.full((H, W, 3), (13, 16, 22), np.uint8)
     origin = d.site_xpos[LIDAR]
     ch, sh = np.cos(st['heading']), np.sin(st['heading'])
     tilt = np.radians(50)
@@ -72,16 +72,14 @@ def lidar_panel():
     ang = np.linspace(0, 2 * np.pi, 500)
     for radius in (1, 2, 3):                       # distance rings on the floor, every metre
         ring = np.stack([origin[0] + radius * np.cos(ang), origin[1] + radius * np.sin(ang), np.zeros_like(ang)], 1)
-        show(ring, (55, 55, 62), 1)
+        show(ring, (48, 56, 72), 1)
     cloud = scan['cloud']
     if len(cloud):
         colour = np.stack([np.interp(cloud[:, 2], HEIGHTS, COLOURS[:, k]) for k in range(3)], 1).astype(np.uint8)
         show(cloud, colour, 2)
     img[164:176, W // 2 - 1:W // 2 + 2] = 255      # the sensor, with a tick towards the front
     img[169:172, W // 2 - 5:W // 2 + 6] = 255
-    img[336:339] = 90
+    img[335:345] = (13, 16, 22)
     strip = np.repeat(np.repeat(scan['image'], 4, axis=0), 4, axis=1)[:, 20:460]
     img[345:345 + strip.shape[0]] = strip
-    img[[0, -1]] = 120
-    img[:, [0, -1]] = 120
     return img

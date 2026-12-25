@@ -5,25 +5,23 @@ and facts from the simulation through `inbox` and `events`, and sends commands b
 It uses Tkinter, which comes with Python.
 """
 import queue
+import time
 import tkinter as tk
-from tkinter import font as tkfont
 
 import numpy as np
 
+from . import theme
+from .theme import BG, PANEL, RAISED, LINE, TEXT, SOFT, DIM, ACCENT, GOOD, AMBER, BAD, FONTS, Panel, button, rgb, px
 from .mapview import MapView
 from .mic import Mic
+from .raster import Picture as Raster
 
-BG, CARD, EDGE = '#0e1217', '#171d25', '#27313d'
-TEXT, DIM, ACCENT = '#e8eef5', '#8694a5', '#4cc2ff'
-YOU, GOOD, WARN = '#ffcf66', '#5fd38d', '#ff6b6b'
-FAMILY = 'Segoe UI'
-
-PICTURES = [('camera', 'Colour camera', 'RealSense D435i'), ('depth', 'Depth', 'red near, blue far'),
-            ('segment', 'Segmentation', 'every object named, with its distance'),
-            ('lidar', '3D LiDAR', 'point cloud, front is up'), ('range', 'LiDAR range scan', 'all round, front in the middle')]
-BUTTONS = [('Walk to the table', 'walk to the table'), ('Pick up the banana', 'pick up the banana'), ('Fly', 'fly'), ('Land', 'land'),
-           ('What do you see?', 'what do you see'), ('What are you holding?', 'what are you holding'),
-           ('Weak grip', 'grip weakly'), ('Firm grip', 'grip firmly'), ('Help', 'help')]
+PICTURES = dict(camera=('Colour camera', 'RealSense D435i'), segment=('Segmentation', 'object, distance'),
+                depth=('Depth', 'warm near  ·  cool far'), lidar=('3D LiDAR', 'front up  ·  rings 1 m'),
+                range=('Range scan', '360°, front centred'))
+COMMANDS = [('Walk to the table', 'walk to the table'), ('Pick up the banana', 'pick up the banana'), ('Take off', 'fly'), ('Land', 'land'),
+            ('Look around', 'what do you see'), ('Check hands', 'what are you holding'),
+            ('Gentle grip', 'grip weakly'), ('Firm grip', 'grip firmly')]
 
 
 def scale(img, width, height):
@@ -37,21 +35,12 @@ def photo(img):
     return tk.PhotoImage(data=b'P6 %d %d 255 ' % (w, h) + img.tobytes(), format='PPM')
 
 
-class Card(tk.Frame):
-    def __init__(self, parent, title, note=''):
-        super().__init__(parent, bg=CARD, highlightbackground=EDGE, highlightthickness=1)
-        head = tk.Frame(self, bg=CARD)
-        head.pack(fill='x', padx=10, pady=(6, 2))
-        tk.Label(head, text=title, bg=CARD, fg=TEXT, font=(FAMILY, 11, 'bold')).pack(side='left')
-        tk.Label(head, text=note, bg=CARD, fg=DIM, font=(FAMILY, 8)).pack(side='right')
-
-
-class Picture(Card):
-    """a card that shows one image as large as it fits, keeping its shape"""
+class View(Panel):
+    """a panel that shows one picture as large as it fits, keeping its shape"""
     def __init__(self, parent, title, note):
         super().__init__(parent, title, note)
-        self.canvas = tk.Canvas(self, bg=CARD, highlightthickness=0, width=10, height=10)
-        self.canvas.pack(fill='both', expand=True, padx=8, pady=(0, 8))
+        self.canvas = tk.Canvas(self.body, bg=PANEL, highlightthickness=0, width=10, height=10)
+        self.canvas.pack(fill='both', expand=True, padx=8, pady=8)
         self.image = None
 
     def room(self, shape):
@@ -60,38 +49,75 @@ class Picture(Card):
         s = min(cw / shape[1], ch / shape[0])
         return max(int(shape[1] * s), 16), max(int(shape[0] * s), 16)
 
-    def show(self, img):
+    def show(self, img, labels=(), caption=''):
         w, h = self.room(img.shape)
+        k = w / img.shape[1]
         if (w, h) != (img.shape[1], img.shape[0]):
             img = scale(img, w, h)
         self.image = photo(img)                      # keep a reference, or Tk forgets the picture
-        self.canvas.delete('all')
-        self.canvas.create_image(self.canvas.winfo_width() // 2, self.canvas.winfo_height() // 2, image=self.image)
+        c = self.canvas
+        c.delete('all')
+        left, top = (c.winfo_width() - w) // 2, (c.winfo_height() - h) // 2
+        c.create_image(left, top, image=self.image, anchor='nw')
+        taken = []
+        for text, x, y, colour in labels:            # names in real type, each with a mark in its colour
+            t = c.create_text(0, 0, text=text, font=FONTS['tiny'], fill=TEXT, anchor='nw')
+            bx0, by0, bx1, by1 = c.bbox(t)
+            tw, th = bx1 - bx0 + 10, by1 - by0
+            px = min(max(left + x * k, left + 1), left + w - tw - 1)
+            for step in (0, 1, -1, 2, -2, 3, -3, 4):
+                py = min(max(top + y * k - th + step * (th + 1), top + 1), top + h - th - 1)
+                if not any(px < a + p and a < px + tw and py < b + q and b < py + th for a, b, p, q in taken):
+                    break
+            else:
+                c.delete(t)
+                continue
+            taken.append((px, py, tw, th))
+            back = c.create_rectangle(px, py, px + tw, py + th, fill='#0c0e12', outline='')
+            c.create_rectangle(px, py, px + 3, py + th, fill='#%02x%02x%02x' % colour, outline='')
+            c.coords(t, px + 7, py)
+            c.tag_raise(t, back)
+        if caption:
+            t = c.create_text(left + 8, top + h - 6, text=caption, font=FONTS['tiny'], fill=SOFT, anchor='sw', width=w - 16)
+            back = c.create_rectangle(left, c.bbox(t)[1] - 4, left + w, top + h, fill='#0c0e12', outline='')
+            c.tag_raise(t, back)
 
 
-class Touch(Card):
+class Touch(Panel):
     """force on the three fingertips of each hand"""
     def __init__(self, parent):
-        super().__init__(parent, 'Fingertip touch', 'force in newtons')
-        self.canvas = tk.Canvas(self, bg=CARD, highlightthickness=0, width=10, height=10)
-        self.canvas.pack(fill='both', expand=True, padx=8, pady=(0, 8))
+        super().__init__(parent, 'Fingertip force', 'newtons')
+        self.canvas = tk.Canvas(self.body, bg=PANEL, highlightthickness=0, width=10, height=10)
+        self.canvas.pack(fill='both', expand=True, padx=12, pady=6)
 
     def show(self, forces):
         c = self.canvas
         w, h = c.winfo_width(), c.winfo_height()
         c.delete('all')
-        for k, side in enumerate(('left', 'right')):
-            x0 = k * w / 2
-            c.create_text(x0 + w / 4, 10, text=f'{side.title()} hand', fill=TEXT, font=(FAMILY, 10))
+        row = min(26, h / 9)
+        y = max((h - row * 8.6) / 2, 0) + row / 2
+        for side in ('left', 'right'):
+            c.create_text(0, y, text=f'{side.upper()} HAND', fill=DIM, font=FONTS['caps'], anchor='w')
+            y += row
             for i, f in enumerate(forces[side]):
-                x = x0 + w / 4 + (i - 1) * min(46, w / 9)
-                top, bottom = 28, h - 36
-                c.create_rectangle(x - 12, top, x + 12, bottom, outline=EDGE, fill=BG)
-                level = bottom - (bottom - top) * min(f / 4.0, 1.0)
+                x0, x1 = px(62), w - px(36)
+                c.create_text(0, y, text=f'Finger {i + 1}', fill=SOFT, font=FONTS['small'], anchor='w')
+                c.create_line(x0, y, x1, y, fill=RAISED, width=6)
                 if f > 0.02:
-                    c.create_rectangle(x - 11, level, x + 11, bottom, outline='', fill=GOOD)
-                c.create_text(x, h - 24, text=f'{f:.1f}', fill=TEXT if f > 0.02 else DIM, font=(FAMILY, 9))
-                c.create_text(x, h - 9, text=f'finger {i + 1}', fill=DIM, font=(FAMILY, 7))
+                    c.create_line(x0, y, x0 + (x1 - x0) * min(f / 4.0, 1.0), y, fill=GOOD, width=6)
+                c.create_text(w, y, text=f'{f:.1f}', fill=TEXT if f > 0.02 else DIM, font=FONTS['small'], anchor='e')
+                y += row
+            y += row * 0.4
+
+
+def logo():
+    """a small mark: a ring with a head's two eyes"""
+    pic = Raster(np.full((28, 28, 3), rgb(PANEL), np.uint8))
+    pic.box(2, 2, 26, 26, 7, fill=rgb(ACCENT))
+    pic.box(6, 9, 22, 19, 5, fill=(14, 22, 46))
+    for x in (11, 17):
+        pic.circle(x, 14, 1.8, fill=(235, 242, 255))
+    return pic.pixels()
 
 
 class Dashboard:
@@ -100,51 +126,71 @@ class Dashboard:
         self.root = root = tk.Tk()
         root.title('robotto - Control centre')
         root.configure(bg=BG)
-        if 'Segoe UI' not in tkfont.families():
-            globals()['FAMILY'] = 'DejaVu Sans'
-        width, height = min(1560, int(root.winfo_screenwidth() * 0.94)), min(940, int(root.winfo_screenheight() * 0.88))
+        theme.load_fonts(root)
+        width, height = min(1600, int(root.winfo_screenwidth() * 0.94)), min(960, int(root.winfo_screenheight() * 0.88))
         root.geometry(f'{width}x{height}')
-        root.minsize(980, 640)
+        root.minsize(1060, 680)
         root.grid_columnconfigure(0, weight=1)
-        root.grid_columnconfigure(1, minsize=380)
-        root.grid_rowconfigure(1, weight=1)
+        root.grid_columnconfigure(1, minsize=px(372))
+        root.grid_rowconfigure(2, weight=1)
+        self.sizes, self.map_data, self.tab, self.started = None, None, None, time.time()
         self.header()
         self.tabs()
         self.side()
-        self.sizes, self.map_data, self.tab = None, None, None
         self.open('sensors')
+        dark_title_bar(root)
         root.after(30, self.poll)
 
     # ---------------------------------------------------------------- layout
     def header(self):
-        bar = tk.Frame(self.root, bg=BG)
-        bar.grid(row=0, column=0, columnspan=2, sticky='ew', padx=10, pady=(8, 4))
-        tk.Label(bar, text='robotto', bg=BG, fg=ACCENT, font=(FAMILY, 17, 'bold')).pack(side='left')
-        tk.Label(bar, text='  Control centre', bg=BG, fg=DIM, font=(FAMILY, 13)).pack(side='left')
+        bar = tk.Frame(self.root, bg=PANEL)
+        bar.grid(row=0, column=0, columnspan=2, sticky='ew')
+        tk.Frame(self.root, bg=LINE, height=1).grid(row=1, column=0, columnspan=2, sticky='ew')
+        self.logo = photo(logo())
+        tk.Label(bar, image=self.logo, bg=PANEL, bd=0).pack(side='left', padx=(14, 10), pady=10)
+        tk.Label(bar, text='robotto', bg=PANEL, fg=TEXT, font=FONTS['brand']).pack(side='left')
+        tk.Frame(bar, bg=LINE, width=1, height=22).pack(side='left', padx=14)
+        tk.Label(bar, text='CONTROL CENTRE', bg=PANEL, fg=DIM, font=FONTS['caps']).pack(side='left')
+
         self.chips = {}
-        for key, title in (('mic', 'MIC'), ('grip', 'GRIP'), ('holding', 'HOLDING'), ('mode', 'MODE')):
-            chip = tk.Frame(bar, bg=CARD, highlightbackground=EDGE, highlightthickness=1)
-            chip.pack(side='right', padx=(8, 0))
-            tk.Label(chip, text=title, bg=CARD, fg=DIM, font=(FAMILY, 8, 'bold')).pack(side='left', padx=(8, 4), pady=4)
-            self.chips[key] = tk.Label(chip, text='...', bg=CARD, fg=TEXT, font=(FAMILY, 10))
-            self.chips[key].pack(side='left', padx=(0, 8))
+        for key, title in (('mic', 'MICROPHONE'), ('grip', 'GRIP'), ('holding', 'HOLDING'), ('mode', 'MODE'), ('time', 'SESSION')):
+            box = tk.Frame(bar, bg=PANEL)
+            box.pack(side='right', padx=(0, 18))
+            tk.Label(box, text=title, bg=PANEL, fg=DIM, font=FONTS['tiny'], bd=0).pack(anchor='w', padx=(14, 0))
+            line = tk.Frame(box, bg=PANEL)
+            line.pack(anchor='w')
+            dot = tk.Label(line, text='●', bg=PANEL, fg=DIM, font=FONTS['tiny'], bd=0)
+            dot.pack(side='left', padx=(0, 6))
+            label = tk.Label(line, text='—', bg=PANEL, fg=TEXT, font=FONTS['strong'], bd=0)
+            label.pack(side='left')
+            self.chips[key] = (label, dot)
+
+    def chip(self, key, text, colour):
+        label, dot = self.chips[key]
+        if label.cget('text') != text:
+            label.configure(text=text)
+        dot.configure(fg=colour)
 
     def tabs(self):
         holder = tk.Frame(self.root, bg=BG)
-        holder.grid(row=1, column=0, sticky='nsew', padx=(10, 4), pady=(0, 10))
+        holder.grid(row=2, column=0, sticky='nsew', padx=(12, 4), pady=(4, 12))
         holder.grid_columnconfigure(0, weight=1)
         holder.grid_rowconfigure(1, weight=1)
         strip = tk.Frame(holder, bg=BG)
-        strip.grid(row=0, column=0, sticky='w', padx=3)
-        self.pages, self.tab_buttons = {}, {}
+        strip.grid(row=0, column=0, sticky='w', pady=(0, 8))
+        self.tab_buttons = {}
         for key, title in (('sensors', 'Sensors'), ('map', 'Map')):
-            button = tk.Button(strip, text=title, command=lambda k=key: self.open(k), relief='flat', bd=0, highlightthickness=0,
-                               padx=22, pady=5, font=(FAMILY, 11, 'bold'), cursor='hand2', activebackground=EDGE, activeforeground=TEXT)
-            button.pack(side='left', padx=(0, 4))
-            self.tab_buttons[key] = button
-        self.pages['sensors'] = self.sensors(holder)
-        style = dict(BG=BG, CARD=CARD, EDGE=EDGE, TEXT=TEXT, DIM=DIM, FAMILY=FAMILY)
-        self.pages['map'] = self.map = MapView(holder, style, lambda: self.outbox.put(('reset_map', True)))
+            tab = tk.Frame(strip, bg=BG, cursor='hand2')
+            tab.pack(side='left', padx=(0, 22))
+            name = tk.Label(tab, text=title, bg=BG, fg=DIM, font=FONTS['strong'], cursor='hand2')
+            name.pack(pady=(4, 4))
+            bar = tk.Frame(tab, bg=BG, height=2, width=56)
+            bar.pack(fill='x')
+            for widget in (tab, name):
+                widget.bind('<Button-1>', lambda e, k=key: self.open(k))
+            self.tab_buttons[key] = (name, bar)
+        self.map = MapView(holder, lambda: self.outbox.put(('reset_map', True)))
+        self.pages = dict(sensors=self.sensors(holder), map=self.map)
         for page in self.pages.values():
             page.grid(row=1, column=0, sticky='nsew')
 
@@ -155,71 +201,89 @@ class Dashboard:
                 page.grid()
             else:
                 page.grid_remove()
-            self.tab_buttons[name].configure(bg=ACCENT if name == key else CARD, fg=BG if name == key else DIM)
+            label, bar = self.tab_buttons[name]
+            label.configure(fg=TEXT if name == key else DIM)
+            bar.configure(bg=ACCENT if name == key else BG)
         if key == 'map' and self.map_data:
             self.root.after(60, lambda: self.map.show(self.map_data))
 
     def sensors(self, holder):
+        """the two large pictures on top; depth, LiDAR and touch below"""
         area = tk.Frame(holder, bg=BG)
-        for c in range(3):
-            area.grid_columnconfigure(c, weight=1, uniform='col')
-        for r in range(2):
-            area.grid_rowconfigure(r, weight=1, uniform='row')
+        area.grid_columnconfigure(0, weight=1)
+        area.grid_rowconfigure(0, weight=10, uniform='r')
+        area.grid_rowconfigure(1, weight=11, uniform='r')
+        top, low = tk.Frame(area, bg=BG), tk.Frame(area, bg=BG)
+        top.grid(row=0, column=0, sticky='nsew', pady=(0, 4))
+        low.grid(row=1, column=0, sticky='nsew', pady=(4, 0))
+        for frame, weights in ((top, (1, 1)), (low, (37, 33, 30))):
+            frame.grid_rowconfigure(0, weight=1)
+            for n, weight in enumerate(weights):
+                frame.grid_columnconfigure(n, weight=weight, uniform='c')
+        last = tk.Frame(low, bg=BG)
+        last.grid(row=0, column=2, sticky='nsew', padx=(4, 0))
+        last.grid_columnconfigure(0, weight=1)
+        last.grid_rowconfigure(0, weight=2, uniform='t')
+        last.grid_rowconfigure(1, weight=3, uniform='t')
+
         self.pictures = {}
-        for n, (key, title, note) in enumerate(PICTURES):
-            self.pictures[key] = card = Picture(area, title, note)
-            card.grid(row=n // 3, column=n % 3, sticky='nsew', padx=3, pady=3)
-        self.touch = Touch(area)
-        self.touch.grid(row=1, column=2, sticky='nsew', padx=3, pady=3)
+        for key, parent, row, column, pad in (('camera', top, 0, 0, (0, 4)), ('segment', top, 0, 1, (4, 0)), ('depth', low, 0, 0, (0, 4)),
+                                              ('lidar', low, 0, 1, (4, 4)), ('range', last, 0, 0, 0)):
+            self.pictures[key] = view = View(parent, *PICTURES[key])
+            view.grid(row=row, column=column, sticky='nsew', padx=pad)
+        self.touch = Touch(last)
+        self.touch.grid(row=1, column=0, sticky='nsew', pady=(8, 0))
         return area
 
     def side(self):
-        side = tk.Frame(self.root, bg=BG, width=380)
-        side.grid(row=1, column=1, sticky='nsew', padx=(4, 10), pady=(0, 10))
+        side = tk.Frame(self.root, bg=BG, width=px(372))
+        side.grid(row=2, column=1, sticky='nsew', padx=(4, 12), pady=(10, 12))
         side.grid_propagate(False)
         side.grid_columnconfigure(0, weight=1)
         side.grid_rowconfigure(1, weight=1)
 
-        doing = Card(side, 'What I am doing')
-        doing.grid(row=0, column=0, sticky='ew', pady=3)
-        self.task = tk.Label(doing, text='Starting', bg=CARD, fg=ACCENT, font=(FAMILY, 14, 'bold'), anchor='w', justify='left', wraplength=350)
-        self.task.pack(fill='x', padx=10)
-        self.detail = tk.Label(doing, text='', bg=CARD, fg=DIM, font=(FAMILY, 9), anchor='w', justify='left', wraplength=350)
-        self.detail.pack(fill='x', padx=10, pady=(0, 8))
+        doing = Panel(side, 'Current task')
+        doing.grid(row=0, column=0, sticky='ew', pady=(0, 8))
+        self.task = tk.Label(doing.body, text='Starting', bg=PANEL, fg=TEXT, font=FONTS['title'], anchor='w', justify='left', wraplength=px(340))
+        self.task.pack(fill='x', padx=12, pady=(8, 2))
+        self.detail = tk.Label(doing.body, text='', bg=PANEL, fg=DIM, font=FONTS['small'], anchor='w', justify='left', wraplength=px(340))
+        self.detail.pack(fill='x', padx=12, pady=(0, 10))
 
-        talk = Card(side, 'Conversation')
-        talk.grid(row=1, column=0, sticky='nsew', pady=3)
-        self.chat = tk.Text(talk, bg=CARD, fg=TEXT, relief='flat', wrap='word', font=(FAMILY, 11), state='disabled',
-                            highlightthickness=0, width=10, height=4, padx=8, pady=4, cursor='arrow')
-        self.chat.pack(fill='both', expand=True, padx=2, pady=(0, 6))
-        self.chat.tag_configure('robot_name', foreground=ACCENT, font=(FAMILY, 8, 'bold'), spacing1=8)
-        self.chat.tag_configure('robot', foreground=TEXT, lmargin1=0, rmargin=50)
-        self.chat.tag_configure('you_name', foreground=YOU, font=(FAMILY, 8, 'bold'), justify='right', spacing1=8)
-        self.chat.tag_configure('you', foreground=YOU, justify='right', lmargin1=50, lmargin2=50)
-
-        bottom = tk.Frame(side, bg=BG)
-        bottom.grid(row=2, column=0, sticky='ew')
-        row = tk.Frame(bottom, bg=CARD, highlightbackground=ACCENT, highlightthickness=1)
-        row.pack(fill='x', pady=(3, 6))
-        self.entry = tk.Entry(row, bg=CARD, fg=TEXT, insertbackground=TEXT, relief='flat', font=(FAMILY, 11), highlightthickness=0)
-        self.entry.pack(side='left', fill='x', expand=True, padx=8, ipady=6)
+        talk = Panel(side, 'Conversation', 'speak or type')
+        talk.grid(row=1, column=0, sticky='nsew')
+        row = tk.Frame(talk.body, bg=PANEL)
+        row.pack(side='bottom', fill='x', padx=10, pady=10)
+        field = tk.Frame(row, bg=RAISED, highlightbackground=LINE, highlightcolor=LINE, highlightthickness=1)
+        self.entry = tk.Entry(field, bg=RAISED, fg=TEXT, insertbackground=TEXT, relief='flat', font=FONTS['body'], highlightthickness=0, width=10)
+        self.entry.pack(fill='x', padx=10, ipady=7)
         self.entry.bind('<Return>', lambda e: self.send_typed())
-        send = self.button(row, 'Send', self.send_typed, ACCENT, BG)
-        send.pack(side='right', fill='y')
-        self.mic = Mic(row, CARD)
-        self.mic.pack(side='right', padx=4, before=self.entry)        # placed first, so a narrow window cannot push it out
-        grid = tk.Frame(bottom, bg=BG)
-        grid.pack(fill='x')
+        self.entry.bind('<FocusIn>', lambda e: field.configure(highlightbackground=ACCENT, highlightcolor=ACCENT))
+        self.entry.bind('<FocusOut>', lambda e: field.configure(highlightbackground=LINE, highlightcolor=LINE))
+        self.mic = Mic(row, PANEL, lambda: self.outbox.put(('mute', None)))
+        self.mic.pack(side='right', padx=(6, 0))
+        button(row, 'Send', self.send_typed, ACCENT, '#0a1020', '#7aa3ff', ACCENT, 'strong', 6).pack(side='right', padx=(8, 0), fill='y')
+        field.pack(side='left', fill='x', expand=True)
+        self.chat = tk.Text(talk.body, bg=PANEL, fg=TEXT, relief='flat', wrap='word', font=FONTS['chat'], state='disabled',
+                            highlightthickness=0, width=10, height=3, padx=12, pady=4, cursor='arrow')
+        self.chat.pack(fill='both', expand=True)
+        self.chat.bind('<Configure>', lambda e: self.chat.see('end'))
+        self.chat.tag_configure('robot_name', foreground=ACCENT, font=FONTS['caps'], spacing1=12, spacing3=2)
+        self.chat.tag_configure('robot', foreground=TEXT, rmargin=40)
+        self.chat.tag_configure('you_name', foreground=DIM, font=FONTS['caps'], justify='right', spacing1=12, spacing3=2)
+        self.chat.tag_configure('you', foreground='#b9ceff', justify='right', lmargin1=60, lmargin2=60)
+
+        quick = Panel(side, 'Quick commands')
+        quick.grid(row=2, column=0, sticky='ew', pady=(8, 0))
+        grid = tk.Frame(quick.body, bg=PANEL)
+        grid.pack(fill='x', padx=7, pady=7)
         for c in range(2):
             grid.grid_columnconfigure(c, weight=1, uniform='b')
-        for n, (label, command) in enumerate(BUTTONS):
-            self.button(grid, label, lambda c=command: self.send(c)).grid(row=n // 2, column=n % 2, sticky='ew', padx=2, pady=2)
-        self.button(grid, 'STOP', lambda: self.send('stop'), WARN, BG).grid(row=len(BUTTONS) // 2, column=len(BUTTONS) % 2, sticky='ew', padx=2, pady=2)
+        for n, (label, command) in enumerate(COMMANDS):
+            button(grid, label, lambda c=command: self.send(c), font='small', pady=4).grid(row=n // 2, column=n % 2, sticky='ew', padx=3, pady=3)
+        button(grid, 'Help', lambda: self.send('help'), font='small', pady=4).grid(row=4, column=0, sticky='ew', padx=3, pady=3)
+        button(grid, '■  STOP', lambda: self.send('stop'), '#3a161a', '#ffb4b4', '#5a2027', '#a8434a', 'strong', 3).grid(
+            row=4, column=1, sticky='ew', padx=3, pady=3)
         self.entry.focus_set()
-
-    def button(self, parent, label, action, colour=CARD, ink=TEXT):
-        return tk.Button(parent, text=label, command=action, bg=colour, fg=ink, activebackground=EDGE, activeforeground=TEXT,
-                         relief='flat', bd=0, highlightthickness=0, padx=10, pady=4, font=(FAMILY, 10), cursor='hand2')
 
     # ---------------------------------------------------------------- talking to the simulation
     def send(self, command):
@@ -233,7 +297,8 @@ class Dashboard:
 
     def say(self, who, text):
         self.chat.configure(state='normal')
-        self.chat.insert('end', ('ROBOT' if who == 'robot' else 'YOU') + '\n', who + '_name')
+        name = 'ROBOT' if who == 'robot' else 'YOU'
+        self.chat.insert('end', f"{name}  ·  {time.strftime('%H:%M')}\n", who + '_name')
         self.chat.insert('end', text + '\n', who)
         self.chat.configure(state='disabled')
         self.chat.see('end')
@@ -241,18 +306,25 @@ class Dashboard:
     def show(self, s):
         self.task.configure(text=s['task'])
         self.detail.configure(text=s['detail'])
-        for key, colour in (('mode', ACCENT if s['mode'] == 'Flying' else TEXT), ('holding', GOOD if s['holding'] != 'nothing' else DIM),
-                            ('grip', WARN if s['grip'] == 'weak' else TEXT), ('mic', GOOD if 'LISTENING' in s['mic'] else TEXT)):
-            self.chips[key].configure(text=s[key], fg=colour)
+        mic = s['mic'].capitalize()
+        self.chip('mic', mic, GOOD if mic in ('Listening', 'I hear you ...') else BAD if mic == 'Muted' else AMBER)
+        self.chip('grip', s['grip'].capitalize(), AMBER if s['grip'] == 'weak' else GOOD)
+        self.chip('holding', s['holding'].capitalize(), ACCENT if s['holding'] != 'nothing' else DIM)
+        self.chip('mode', s['mode'], ACCENT if s['mode'] == 'Flying' else GOOD)
+        seconds = int(time.time() - self.started)
+        self.chip('time', f'{seconds // 60:02d}:{seconds % 60:02d}', DIM)
         self.map_data = s['map']
         if self.tab == 'map':
             self.map.show(self.map_data)
             return
         self.touch.show(s['touch'])
         for key, img in s['pictures'].items():
-            self.pictures[key].show(img)
+            if key == 'segment':
+                self.pictures[key].show(*img)
+            else:
+                self.pictures[key].show(img)
         room = self.pictures['segment'].room((362, 640))     # drawn by the simulation at exactly this size,
-        if room != self.sizes and room[0] > 100:             # so that the names stay sharp
+        if room != self.sizes and room[0] > 100:             # so that the outlines stay sharp
             self.sizes = room
             self.outbox.put(('size', room))
 
@@ -278,6 +350,17 @@ class Dashboard:
         if latest:
             self.show(latest)
         self.root.after(30, self.poll)
+
+
+def dark_title_bar(root):
+    try:                                                     # Windows 10 and 11
+        import ctypes
+        root.update_idletasks()
+        window = ctypes.windll.user32.GetParent(root.winfo_id())
+        on = ctypes.c_int(1)
+        ctypes.windll.dwmapi.DwmSetWindowAttribute(window, 20, ctypes.byref(on), ctypes.sizeof(on))
+    except Exception:
+        pass
 
 
 def run(inbox, events, outbox):

@@ -51,6 +51,9 @@ def main():
             while robot.log:
                 link.said('robot', robot.log.pop(0))
             voice.update(robot)
+            if link.mute_clicks % 2:
+                voice.toggle_mute()
+            link.mute_clicks = 0
             if link.alive():
                 link.microphone(voice.meter())
             for origin, points in scan['new']:
@@ -66,7 +69,7 @@ def main():
                 rgb, z, seg = camera_capture(colour, depth, segment)
                 sweep = lidar_panel()
                 mapper.add_camera(z, seg, {t.body for t in robot.carried})
-                state = link.state(robot, voice.status)
+                state = link.state(robot, 'MIC: MUTED' if voice.muted else voice.status)
                 state['pictures'] = dict(camera=rgb, depth=depth_picture(z), segment=segmentation_panel(rgb, z, seg, *link.segment_size),
                                          lidar=sweep[1:335, 1:-1], range=sweep[345:-1, 1:-1])
                 state['map'] = mapper.snapshot()
@@ -74,4 +77,4 @@ def main():
             v.sync()
             time.sleep(max(0, 1 / 60 - (time.time() - now)))
     link.close()
-    voice.ears.terminate()
+    voice.close()

@@ -8,7 +8,7 @@ import numpy as np
 import mujoco
 
 from ..config import MAP_CELL, MAP_SPAN, LIDAR_MAP_RANGE, CAMERA_MAP_RANGE, CW, CH
-from ..perception.segmentation import GEOM_OBJECT, CLASS_COLOURS
+from ..perception.segmentation import GEOM_OBJECT
 from ..simulation import m, d, st
 
 N = int(MAP_SPAN / MAP_CELL)
@@ -28,7 +28,7 @@ class Mapper:
         self.seen = np.zeros((N, N), bool)              # [row = y, column = x]
         self.hits = np.zeros((N, N), np.int16)
         self.objects = {}                             # body number -> what is known about it
-        self.trail = []
+        self.trail, self.travel = [], 0.0
 
     def add_lidar(self, origin, points):
         """points: the new LiDAR hits, in the room's coordinates"""
@@ -73,10 +73,12 @@ class Mapper:
             else:                                     # furniture: it grows as more sides are seen
                 lo, hi = np.minimum(old['lo'], lo), np.maximum(old['hi'], hi)
         name = m.body(body).name.split(':')[1]
-        self.objects[body] = dict(name=name, lo=lo, hi=hi, movable=movable, colour=CLASS_COLOURS[name])
+        self.objects[body] = dict(name=name, lo=lo, hi=hi, movable=movable)
 
     def follow(self):
         if not self.trail or np.linalg.norm(st['xy'] - self.trail[-1]) > 0.05:
+            if self.trail:
+                self.travel += float(np.linalg.norm(st['xy'] - self.trail[-1]))
             self.trail = self.trail[-1500:] + [st['xy'].copy()]
 
     def snapshot(self):
@@ -88,10 +90,10 @@ class Mapper:
         grid = self.seen[r0:r1, c0:c1].astype(np.uint8)
         grid[self.hits[r0:r1, c0:c1] >= 2] = 2
         objects = []
-        for o in self.objects.values():
+        for body, o in self.objects.items():
             middle, size = (o['lo'] + o['hi']) / 2, o['hi'] - o['lo']
-            objects.append(dict(name=o['name'], x=float(middle[0]), y=float(middle[1]), w=float(size[0]), h=float(size[1]),
-                                colour=o['colour'], movable=o['movable'], distance=float(np.linalg.norm(middle - st['xy']))))
+            objects.append(dict(key=body, name=o['name'], x=float(middle[0]), y=float(middle[1]), w=float(size[0]), h=float(size[1]),
+                                movable=o['movable'], distance=float(np.linalg.norm(middle - st['xy']))))
         return dict(grid=grid, x0=c0 * MAP_CELL - MAP_SPAN / 2, y0=r0 * MAP_CELL - MAP_SPAN / 2, cell=MAP_CELL,
                     objects=objects, robot=(float(st['xy'][0]), float(st['xy'][1]), float(st['heading'])),
-                    trail=[(float(p[0]), float(p[1])) for p in self.trail], area=float(self.seen.sum()) * MAP_CELL ** 2)
+                    trail=[(float(p[0]), float(p[1])) for p in self.trail], area=float(self.seen.sum()) * MAP_CELL ** 2, travel=self.travel)

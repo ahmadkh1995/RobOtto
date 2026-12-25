@@ -6,7 +6,7 @@ A walking and flying robot with two octopus-style arms. It is designed in Autode
 
 <p><img src="docs/images/control_centre.png" alt="The control centre window with camera, depth, segmentation, LiDAR and touch panels, the conversation and command buttons"></p>
 
-Two windows open. MuJoCo shows the room and the robot. The **control centre** (above) shows what the robot senses, what it is doing, and the conversation with it, where you can type or click commands. The microphone symbol next to Send lights up while you are talking.
+Two windows open. MuJoCo shows the room and the robot. The **control centre** (above) shows what the robot senses, what it is doing, and the conversation with it, where you can type or click commands. The microphone symbol next to Send lights up while you are talking; click it to mute or unmute.
 
 Its **Map** tab fills in as the robot moves: the LiDAR draws walls, furniture and free floor on a grid, and the labelled camera picture adds each object's name and approximate position. The view rescales as the known area grows. The robot's own position comes from the simulator, so this is mapping without SLAM.
 

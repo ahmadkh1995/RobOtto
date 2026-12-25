@@ -3,7 +3,6 @@ import numpy as np
 import mujoco
 
 from ..simulation import m, d, body_name
-from ..ui.draw import shrink, write
 
 
 # The object numbers come straight from the simulator ("ground truth"): no neural network is involved.
@@ -18,6 +17,9 @@ CLASS_COLOURS = {'table': (170, 110, 60), 'laptop': (0, 200, 255), 'cup': (255, 
 NAMES = list(CLASS_COLOURS)
 
 PALETTE = np.array([CLASS_COLOURS[n] for n in NAMES] + [(14, 14, 14)], np.uint8)
+
+# the same colours, a little calmer, for the picture
+TINTS = (PALETTE * 0.72 + 0.28 * np.array([150, 160, 180])).astype(np.uint8)
 
 GEOM_CLASS = np.full(m.ngeom + 1, len(NAMES), np.int32)
 
@@ -34,47 +36,40 @@ for g in range(m.ngeom):
         GEOM_CLASS[g] = NAMES.index('floor' if m.geom(g).name == 'floor' else 'wall')
 
 
+def shrink(img, width, height):
+    return img[np.arange(height) * img.shape[0] // height][:, np.arange(width) * img.shape[1] // width]
+
+
 def segmentation_panel(rgb, z, seg, width, height):
-    """the camera picture with every object coloured, boxed and named, with its distance"""
+    """the camera picture with every object tinted and outlined; the names are returned separately, so that
+    the control centre can set them in real type: (picture, [(text, x, y, colour)], caption)"""
     geom = np.where(seg[..., 1] == int(mujoco.mjtObj.mjOBJ_GEOM), seg[..., 0], -1)
     geom = np.where(geom < 0, m.ngeom, geom)
     geom = shrink(geom, width, height)
     z = shrink(z, width, height)
     cls, obj = GEOM_CLASS[geom], GEOM_OBJECT[geom]
-    img = (0.4 * shrink(rgb, width, height) + 0.6 * PALETTE[cls]).astype(np.uint8)
+    photo = shrink(rgb, width, height).astype(np.float32)
+    grey = photo @ np.array([0.3, 0.55, 0.15], np.float32)
+    img = np.repeat(grey[..., None] * 0.55, 3, axis=2)             # the room in quiet grey, the objects in colour
+    thing = obj >= 0
+    img[thing] = 0.5 * photo[thing] + 0.5 * TINTS[cls[thing]]
+    edge = np.zeros(obj.shape, bool)
+    edge[1:] |= obj[1:] != obj[:-1]; edge[:, 1:] |= obj[:, 1:] != obj[:, :-1]
+    edge &= thing
+    img[edge] = TINTS[cls[edge]]
     found = []
-    for body in np.unique(obj[obj >= 0]):
+    for body in np.unique(obj[thing]):
         ys, xs = np.nonzero(obj == body)
         if len(ys) >= 30 * width * height / (640 * 362):
-            found.append((len(ys), body, xs.min(), ys.min(), xs.max(), ys.max(), np.median(z[ys, xs])))
+            found.append((len(ys), body, xs.min(), ys.min(), np.median(z[ys, xs])))
     labels, on_table = [], []
-    for _, body, x0, y0, x1, y1, dist in sorted(found, reverse=True):
+    for _, body, x0, y0, dist in sorted(found, reverse=True):
         _, name, _, *where = m.body(body).name.split(':') + ['']
-        colour = PALETTE[NAMES.index(name)]
-        img[y0, x0:x1 + 1] = img[y1, x0:x1 + 1] = colour
-        img[y0:y1 + 1, x0] = img[y0:y1 + 1, x1] = colour
         if 'table' in where and d.xpos[body][2] < 0.44:
             on_table.append(name)
-        text = f'{name} {dist:.1f}m'
-        w = 6 * len(text) + 1
-        x, y = int(np.clip(x0, 1, max(1, width - w - 1))), int(np.clip(y0 - 10, 1, height - 21))
-        for step in range(12):                    # keep the names from covering each other
-            if not any(x < a + c and a < x + w and y < b + 9 and b < y + 9 for a, b, c in labels):
-                break
-            y = min(y + 10, height - 21)
-        write(img, text, x, y, (0, 0, 0), colour)
-        labels.append((x, y, w))
-    line, rows = 'ON TABLE:', []
-    for name in sorted(on_table) or ['nothing in view']:
-        if 6 * (len(line) + len(name) + 2) > width - 4:
-            rows.append(line); line = ' '
-        line += ' ' + name + ','
-    rows.append(line.rstrip(','))
-    for i, row in enumerate(rows):
-        write(img, row, 2, height - 10 * (len(rows) - i) - 1, (255, 255, 255), (20, 20, 20))
-    img[[0, -1]] = 120
-    img[:, [0, -1]] = 120
-    return img
+        labels.append((f'{name.capitalize()}  {dist:.1f} m', int(x0), int(y0), tuple(int(v) for v in TINTS[NAMES.index(name)])))
+    caption = 'On the table:  ' + (', '.join(sorted(on_table)) or 'nothing in view')
+    return img.astype(np.uint8), labels, caption
 
 
 def visible(segment):
