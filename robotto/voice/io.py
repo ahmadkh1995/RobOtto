@@ -1,5 +1,5 @@
 """Connects the listener process, the keyboard and the spoken replies to the robot."""
-import sys, time, queue, shutil, threading, subprocess
+import os, sys, time, queue, shutil, tempfile, threading, subprocess
 
 from ..config import ROOT
 
@@ -13,7 +13,11 @@ class Voice:
         self.level, self.talking = 0.0, False
         self.shell = shutil.which('powershell')
         self.speaking, self.quiet_until, self.spoke = None, 0.0, []
-        self.ears = subprocess.Popen([sys.executable, '-u', '-m', 'robotto.voice.listener'], cwd=ROOT, stdout=subprocess.PIPE, text=True, errors='replace')
+        self.muted = False
+        self.flag = os.path.join(tempfile.gettempdir(), f'robotto_mute_{os.getpid()}')
+        self.remove_flag()
+        self.ears = subprocess.Popen([sys.executable, '-u', '-m', 'robotto.voice.listener'], cwd=ROOT, stdout=subprocess.PIPE, text=True, errors='replace',
+                                     env=dict(os.environ, robotto_MUTE=self.flag))
         threading.Thread(target=self.listen, daemon=True).start()
         threading.Thread(target=self.keyboard, daemon=True).start()
 
@@ -26,6 +30,8 @@ class Voice:
                 level, _, talking = rest.partition('|')
                 self.level, self.talking = float(level), talking == '1'
             elif kind == 'HEARD':
+                if self.muted:
+                    continue
                 began, _, text = rest.partition('|')
                 if any(a - 0.3 <= float(began) <= b + 0.5 for a, b in self.spoke):   # that was the robot's own voice
                     continue
@@ -38,10 +44,27 @@ class Voice:
             if line.strip():
                 heard.put(line.strip())
 
+    def remove_flag(self):
+        if os.path.exists(self.flag):
+            os.remove(self.flag)
+
+    def toggle_mute(self):
+        self.muted, self.level, self.talking = not self.muted, 0.0, False
+        if self.muted:
+            open(self.flag, 'w').close()
+        else:
+            self.remove_flag()
+
+    def close(self):
+        self.ears.terminate()
+        self.remove_flag()
+
     def meter(self):
         """what the microphone symbol shows, and how loud"""
         if self.ears.poll() is not None or 'OFF' in self.status:
             return 'off', 0.0
+        if self.muted:
+            return 'muted', 0.0
         if 'LOADING' in self.status:
             return 'loading', 0.0
         if 'UNDERSTANDING' in self.status:

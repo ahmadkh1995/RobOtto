@@ -32,6 +32,7 @@ class Link:
         self.segment_size = (480, 271)
         self.reset_map = False
         self.meter = None
+        self.mute_clicks = 0
 
     def alive(self):
         return self.process.is_alive()
@@ -46,6 +47,8 @@ class Link:
                 return out
             if kind == 'command':
                 out.append(value)
+            elif kind == 'mute':
+                self.mute_clicks += 1
             elif kind == 'reset_map':
                 self.reset_map = True
             elif kind == 'size':

@@ -64,9 +64,16 @@ def main():
         say('STATUS', 'OFF - SEE THE BLACK WINDOW'); print('Voice is not available:', e, file=sys.stderr); return
     cutter = Cutter()
     say('STATUS', 'LISTENING - SPEAK NOW')
-    meter, count = Meter(), 0
+    meter, count, muted = Meter(), 0, False
+    flag = os.environ.get('robotto_MUTE', '')             # this file exists while the user has muted the microphone
     while True:
         block, now = sound.get()
+        if os.path.exists(flag):                            # muted: the sound is thrown away unheard
+            muted, cutter.parts, cutter.before, meter.hold = True, [], [], 0
+            continue
+        if muted:
+            muted = False
+            say('STATUS', 'LISTENING - SPEAK NOW')
         level, talking = meter.feed(block, cutter.noise)
         count += 1
         if count % 3 == 0 and sound.qsize() < 3:            # about ten times a second, for the microphone symbol

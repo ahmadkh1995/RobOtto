@@ -1,12 +1,14 @@
 """The microphone symbol next to Send: grey when it is quiet, green with a ring that follows the voice
-while you talk, amber while the words are being worked out, crossed out when there is no microphone."""
+while you talk, amber while the words are being worked out. A click mutes it (red, crossed out) and a
+second click unmutes it. Grey and crossed out means there is no microphone."""
 import tkinter as tk
 
 import numpy as np
 
+from .theme import rgb
+
 W, H = 44, 36
-LOOK = dict(off=(255, 107, 107), loading=(70, 82, 96), idle=(134, 148, 165), talking=(95, 211, 141), thinking=(255, 207, 102))
-TIPS = dict(off='no microphone', loading='microphone starting', idle='not talking', talking='you are talking', thinking='working it out')
+LOOK = dict(off=(82, 92, 108), muted=(241, 106, 106), loading=(70, 80, 96), idle=(163, 173, 189), talking=(62, 207, 142), thinking=(229, 178, 103))
 
 
 def picture(state, level, back):
@@ -26,6 +28,8 @@ def picture(state, level, back):
 
     colour = LOOK[state]
     round_ = np.hypot(x, y)
+    if state == 'muted':
+        paint(round_ - 16, colour, 0.18)
     if state == 'talking':                                   # the louder, the wider
         paint(round_ - (12 + 6 * level), colour, 0.22)
         paint(np.abs(round_ - (12 + 6 * level)) - 0.8, colour, 0.7)
@@ -34,16 +38,17 @@ def picture(state, level, back):
     paint(arc - 1.1, colour)                                 # its holder
     paint(line(0, 6, 0, 11) - 1.1, colour)
     paint(line(-4, 11.5, 4, 11.5) - 1.1, colour)
-    if state == 'off':
-        paint(line(-11, -12, 11, 12) - 2.6, back)
+    if state in ('off', 'muted'):
+        paint(line(-11, -12, 11, 12) - 2.6, img[H // 2 - 12, W // 2 - 8].copy() if state == 'muted' else back)
         paint(line(-11, -12, 11, 12) - 1.2, colour)
     return img.round().astype(np.uint8)
 
 
 class Mic(tk.Label):
-    def __init__(self, parent, back):
-        super().__init__(parent, bg=back, bd=0)
-        self.back = tuple(int(back[i:i + 2], 16) for i in (1, 3, 5))
+    def __init__(self, parent, back, on_click):
+        super().__init__(parent, bg=back, bd=0, cursor='hand2')
+        self.bind('<Button-1>', lambda e: on_click())
+        self.back = rgb(back)
         self.state, self.level, self.image = None, 0.0, None
         self.show('loading', 0.0)
 
