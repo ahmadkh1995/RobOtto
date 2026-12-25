@@ -31,6 +31,7 @@ class Link:
         self.process.start()
         self.segment_size = (480, 271)
         self.reset_map = False
+        self.meter = None
 
     def alive(self):
         return self.process.is_alive()
@@ -52,6 +53,11 @@ class Link:
 
     def said(self, who, text):
         self.events.put((who, text))
+
+    def microphone(self, meter):
+        if meter != self.meter:
+            self.meter = meter
+            self.events.put(('mic', meter))
 
     def state(self, robot, mic):
         """the facts shown next to the pictures"""

@@ -1,5 +1,5 @@
 """Listens to the microphone and writes down what it hears with Whisper, a speech model that runs on this PC.
-Prints lines for the main program:  STATUS|text   and   HEARD|start time|text"""
+Prints lines for the main program:  STATUS|text,   LEVEL|loudness|talking   and   HEARD|start time|text"""
 import sys, time, queue, os
 import numpy as np
 RATE, BLOCK = 16000, 480                        # 30 ms pieces
@@ -31,6 +31,17 @@ class Cutter:
         return None
 
 
+class Meter:
+    """how loud it is just now, and whether that is louder than the room's own noise"""
+    def __init__(self):
+        self.hold = 0
+
+    def feed(self, block, noise):
+        rms = float(np.sqrt(np.mean(block ** 2)))
+        self.hold = 10 if rms > max(0.008, 3.0 * noise) else max(self.hold - 1, 0)     # bridges the gaps between words
+        return min(1.0, (rms / 0.12) ** 0.5), self.hold > 0
+
+
 def say(*a):
     print('|'.join(map(str, a)), flush=True)
 
@@ -53,8 +64,13 @@ def main():
         say('STATUS', 'OFF - SEE THE BLACK WINDOW'); print('Voice is not available:', e, file=sys.stderr); return
     cutter = Cutter()
     say('STATUS', 'LISTENING - SPEAK NOW')
+    meter, count = Meter(), 0
     while True:
         block, now = sound.get()
+        level, talking = meter.feed(block, cutter.noise)
+        count += 1
+        if count % 3 == 0 and sound.qsize() < 3:            # about ten times a second, for the microphone symbol
+            say('LEVEL', f'{level:.2f}', int(talking))
         was = bool(cutter.parts)
         done = cutter.feed(block, now)
         if cutter.parts and not was:

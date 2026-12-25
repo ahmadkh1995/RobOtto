@@ -11,6 +11,7 @@ from tkinter import font as tkfont
 import numpy as np
 
 from .mapview import MapView
+from .mic import Mic
 
 BG, CARD, EDGE = '#0e1217', '#171d25', '#27313d'
 TEXT, DIM, ACCENT = '#e8eef5', '#8694a5', '#4cc2ff'
@@ -203,7 +204,10 @@ class Dashboard:
         self.entry = tk.Entry(row, bg=CARD, fg=TEXT, insertbackground=TEXT, relief='flat', font=(FAMILY, 11), highlightthickness=0)
         self.entry.pack(side='left', fill='x', expand=True, padx=8, ipady=6)
         self.entry.bind('<Return>', lambda e: self.send_typed())
-        self.button(row, 'Send', self.send_typed, ACCENT, BG).pack(side='right')
+        send = self.button(row, 'Send', self.send_typed, ACCENT, BG)
+        send.pack(side='right', fill='y')
+        self.mic = Mic(row, CARD)
+        self.mic.pack(side='right', padx=4, before=self.entry)        # placed first, so a narrow window cannot push it out
         grid = tk.Frame(bottom, bg=BG)
         grid.pack(fill='x')
         for c in range(2):
@@ -256,10 +260,13 @@ class Dashboard:
         try:
             while True:
                 who, text = self.events.get_nowait()
-                if who == 'quit':
+                if who == 'mic':
+                    self.mic.show(*text)
+                elif who == 'quit':
                     self.root.destroy()
                     return
-                self.say(who, text)
+                else:
+                    self.say(who, text)
         except queue.Empty:
             pass
         latest = None

@@ -10,6 +10,7 @@ heard = queue.Queue()
 class Voice:
     def __init__(self):
         self.status = 'MIC: LOADING THE SPEECH MODEL'
+        self.level, self.talking = 0.0, False
         self.shell = shutil.which('powershell')
         self.speaking, self.quiet_until, self.spoke = None, 0.0, []
         self.ears = subprocess.Popen([sys.executable, '-u', '-m', 'robotto.voice.listener'], cwd=ROOT, stdout=subprocess.PIPE, text=True, errors='replace')
@@ -21,6 +22,9 @@ class Voice:
             kind, _, rest = line.strip().partition('|')
             if kind == 'STATUS':
                 self.status = 'MIC: ' + rest
+            elif kind == 'LEVEL':
+                level, _, talking = rest.partition('|')
+                self.level, self.talking = float(level), talking == '1'
             elif kind == 'HEARD':
                 began, _, text = rest.partition('|')
                 if any(a - 0.3 <= float(began) <= b + 0.5 for a, b in self.spoke):   # that was the robot's own voice
@@ -33,6 +37,18 @@ class Voice:
         for line in sys.stdin:
             if line.strip():
                 heard.put(line.strip())
+
+    def meter(self):
+        """what the microphone symbol shows, and how loud"""
+        if self.ears.poll() is not None or 'OFF' in self.status:
+            return 'off', 0.0
+        if 'LOADING' in self.status:
+            return 'loading', 0.0
+        if 'UNDERSTANDING' in self.status:
+            return 'thinking', 0.0
+        if self.talking and not self.speaking:          # the robot's own voice does not count
+            return 'talking', round(self.level, 2)
+        return 'idle', 0.0
 
     def update(self, robot):
         if self.speaking and self.speaking.poll() is not None:

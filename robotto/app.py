@@ -51,6 +51,8 @@ def main():
             while robot.log:
                 link.said('robot', robot.log.pop(0))
             voice.update(robot)
+            if link.alive():
+                link.microphone(voice.meter())
             for origin, points in scan['new']:
                 mapper.add_lidar(origin, points)
             scan['new'] = []
