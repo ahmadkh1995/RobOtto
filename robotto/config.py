@@ -28,6 +28,13 @@ ROOM = np.array([3.47, 2.87])
 STEP, WALK_MARGIN, PAD_MARGIN = 0.1, 0.42, 0.75
 
 
+# physics of the hands and the things that obey it
+PHYSICS_DT = 0.002                            # seconds per step
+BANANA_MASS = 0.15                            # kg
+BANANA_FRICTION = 0.9
+FINGER_STRENGTH = 0.25                        # largest torque of a finger motor, Nm
+WEAK_STRENGTH = 0.012                         # a grip too weak to carry the banana
+
 # head camera
 CW, CH = 640, 362
 DEPTH_MAX = 4.0

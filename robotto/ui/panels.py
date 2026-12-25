@@ -5,7 +5,7 @@ from .draw import write
 
 
 def talk_panel(robot, voice, said, width):
-    img = np.full((62, width // 2, 3), 16, np.uint8)
+    img = np.full((75, width // 2, 3), 16, np.uint8)
     write(img, 'ROBOT:', 3, 3, (120, 200, 255))
     words, rows = robot.message.split(), ['']
     for w in words:
@@ -17,6 +17,8 @@ def talk_panel(robot, voice, said, width):
     if said:
         write(img, ('YOU: ' + said)[:(width // 2 - 8) // 6], 3, 37, (255, 220, 90))
     write(img, voice.status[:(width // 2 - 8) // 6], 3, 50, (120, 230, 130))
+    for line in robot.touch_report()[:1]:
+        write(img, line[:(width // 2 - 8) // 6], 3, 63, (255, 140, 120))
     img[[0, -1]] = 120
     img[:, [0, -1]] = 120
     return np.repeat(np.repeat(img, 2, axis=0), 2, axis=1)

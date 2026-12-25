@@ -68,7 +68,7 @@ def main():
                                         shrink(camera_views(rgb, z), wide, tall)))
                     talk = int(min(640, vp.width - wide - 40)) // 4 * 4
                     if talk > 280:
-                        windows.append((mujoco.MjrRect(vp.left + 12, vp.bottom + vp.height - 124 - 12, talk, 124),
+                        windows.append((mujoco.MjrRect(vp.left + 12, vp.bottom + vp.height - 150 - 12, talk, 150),
                                         talk_panel(robot, voice, said, talk)))
                 if windows:
                     v.set_images(windows)

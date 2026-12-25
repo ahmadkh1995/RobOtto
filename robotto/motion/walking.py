@@ -28,7 +28,7 @@ def walk_segment(to, face=None, straight=None):
         v = at(pts, a, min(s + 0.15, L)) - at(pts, a, max(min(s, L - 0.15) - 0.15, 0))
         return np.arctan2(v[1], v[0])
     turn = wrap(tangent(0) - h0)
-    if L < 1e-3: turn = 0.0
+    if L < 1e-3 and straight is None: turn = 0.0
     Tturn = abs(turn) / 0.7 + 0.3
     turn2 = 0.0 if face is None else wrap(np.arctan2(*(face - pts[-1])[::-1]) - tangent(L))
     Tturn2 = 0.0 if face is None else abs(turn2) / 0.7 + 0.3

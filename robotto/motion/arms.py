@@ -29,6 +29,8 @@ class Arm:
             f['open1'] = 1 if radial(self.tip(f, 0.2, 0)) > radial(self.tip(f, -0.2, 0)) else -1
             f['open2'] = 1 if radial(self.tip(f, 0, 0.2)) > radial(self.tip(f, 0, -0.2)) else -1
         self.u, self.target, self.radius = 0.0, self.rest[-1].copy(), None
+        self.twist = 0.0                                          # wrist turn about the vertical
+        self.actual = None                                        # finger angles reached under physics
 
     def tip(self, f, a1, a2):
         R1 = turn(f['axis1'], a1)
@@ -43,6 +45,12 @@ class Arm:
         best = min(np.linspace(-0.7, 1.5, 111), key=lambda x: abs(
             np.linalg.norm(np.cross(self.tip(f, f['open1'] * x, -f['open2'] * 0.45 * x) - palm, self.hand)) - self.radius))
         return f['open1'] * best, -f['open2'] * 0.45 * best
+
+    def wrist_turn(self, toward):
+        """the twist that points the single third finger along the yaw 'toward' (the other two face it)"""
+        R = d.xmat[TORSO].reshape(3, 3) @ self.down              # the hand pointing down, no twist
+        v = R @ (self.fingers[2]['pin1'] - self.rest[-1])
+        return (toward - np.arctan2(v[1], v[0]) + np.pi) % (2 * np.pi) - np.pi
 
     def curve(self, end):
         """a smooth bend of the arm's own length from the shoulder to 'end', arriving from above"""
@@ -70,11 +78,11 @@ class Arm:
             q = quat_between(self.rest[i + 1] - self.rest[i], nodes[i + 1] - nodes[i])
             place(f'arm:{self.side}_disc{i}', o + R @ nodes[i], R @ matrix(q))
         aim = (1 - u) * self.hand + u * np.array([0, 0, -1.0])
-        Rp = R @ matrix(quat_between(self.hand, aim))
+        Rp = turn((0, 0, 1), u * self.twist) @ R @ matrix(quat_between(self.hand, aim))
         Pp = o + R @ nodes[-1]
         place(f'arm:{self.side}_palm', Pp, Rp)
         for n, f in enumerate(self.fingers, 1):
-            a1, a2 = self.angles(f)
+            a1, a2 = self.actual[n - 1] if self.actual else self.angles(f)
             p1 = Pp + Rp @ (f['pin1'] - self.rest[-1])
             R1 = Rp @ turn(f['axis1'], a1)
             place(f'arm:{self.side}_f{n}l1', p1, R1)
@@ -84,16 +92,18 @@ class Arm:
 arms = {side: Arm(side) for side in ('left', 'right')}
 
 
-def move(arm, T, target=None, u=None, radius=None, label=''):
+def move(arm, T, target=None, u=None, radius=None, twist=None, label=''):
     memo = {}
     def update(t):
         if not memo:
-            memo.update(target=arm.target.copy(), u=arm.u, radius=arm.radius)
+            memo.update(target=arm.target.copy(), u=arm.u, radius=arm.radius, twist=arm.twist)
         x = smooth(t / T)
         if target is not None:
             arm.target = memo['target'] + (target - memo['target']) * x
         if u is not None:
             arm.u = memo['u'] + (u - memo['u']) * min(t / T, 1)
+        if twist is not None:
+            arm.twist = memo['twist'] + (twist - memo['twist']) * x
         if radius is not None:
             r0 = memo['radius'] if memo['radius'] is not None else 0.03
             arm.radius = r0 + (radius - r0) * x

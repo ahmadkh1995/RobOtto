@@ -83,6 +83,7 @@ robotto/
 │   ├── simulation.py       MuJoCo model and robot state
 │   ├── behaviour/          what each command does: walking, flying, hands
 │   ├── motion/             leg kinematics, walking, flight, octopus arms
+│   ├── physics/            forces on the hands and the banana
 │   ├── perception/         camera, segmentation, LiDAR
 │   ├── world/              objects in the room, map and path finding
 │   ├── voice/              speech recognition, command parser, replies
@@ -100,22 +101,26 @@ pip install pytest
 pytest
 ```
 
-The tests run without a window: they check the command parser and a full pick, fly, land and put-down sequence.
+The tests run without a window: they check the command parser, a full pick, fly, land and put-down sequence, and that a weak grip drops the banana.
 
 ## What is simulated, and what is not
 
-The motion is **kinematic**: poses are computed and shown, with no forces.
+**Real forces (the hands and the banana).** A second MuJoCo model runs forward in time:
 
-- Objects have no weight or friction in use, and a grip cannot fail.
-- The fingers have no motors or touch sensors.
-- Walking and flight are animated, not balanced or controlled.
+- The banana has mass (0.15 kg) and friction, and gravity acts on it.
+- Each finger joint is driven by a motor with limited torque.
+- A touch sensor on each fingertip tells the robot whether it holds the banana.
+- A weak or bad grip drops it. Say "grip weakly" while the robot holds it, and watch.
+
+**Animated only (everything else).**
+
+- Walking and flying are computed poses, with no balance or thrust.
+- The other objects are attached to the hand; they have no weight and cannot slip.
+- The banana collides with the room and the fingers, but not with the arms or the body.
 - Segmentation labels come from the simulator, not from a neural network.
 
 ## Roadmap
 
-1. Mass and friction for the banana, so gravity acts on it.
-2. Finger joints driven by motors with limited strength.
-3. Touch sensors on the fingertips, so the robot can tell whether it holds something.
-4. Simulation running forward in time, so a weak grip drops the object.
-
-Longer term: learning these skills with deep reinforcement learning.
+1. Give the other objects the same physics as the banana.
+2. Physics for walking and flying, with balance control.
+3. Learn the grip with deep reinforcement learning.

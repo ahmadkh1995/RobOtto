@@ -24,6 +24,10 @@ Hands
   put it on the sofa         also table, stool, cabinet, crate
   bring me the cup
 
+Grip (the banana is held by friction, so this matters)
+  grip weakly                too weak for the banana: it slips out
+  grip firmly                normal strength again
+
 Questions and looking
   what do you see     what are you holding     where is the ball
   look left / look right / look at the lamp

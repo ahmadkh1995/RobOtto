@@ -2,9 +2,10 @@
 import numpy as np
 import mujoco
 
-from ..config import STAND_Z
+from ..config import STAND_Z, FINGER_STRENGTH, WEAK_STRENGTH
 from ..maths import heading_vec
 from ..motion.arms import arms, move, parallel
+from ..physics.world import PHYSICAL
 from ..simulation import m, d, st, TORSO
 from ..world.navigation import route, clearance, surface, rebuild_map
 from ..simulation import body_name
@@ -78,7 +79,7 @@ class Hands:
     def grip_plan(self, thing_name, origin, lo, hi, hands, arm_hint=None):
         """choose arm(s) and a place to stand for something whose base is at 'origin'"""
         need, grip_h, radius = GRIP[thing_name]
-        hands = max(need, hands)
+        hands = 1 if thing_name in PHYSICAL else max(need, hands)     # the banana needs exactly one hand
         free = [a for a in arms.values() if a not in self.busy_arms()]
         if len(free) < hands:
             return None
@@ -116,17 +117,18 @@ class Hands:
         yield self.walk_straight(p, ang)
         self.back_to = pre
 
-    def reach(self, held, palms, radius, label):
+    def reach(self, held, palms, radius, label, twists=None):
         """both of these are computed now that the robot is standing in place"""
         low = [self.to_torso(p) for p in palms]
         for a, q in zip(held, low):
             if a.u < 0.01:
                 a.target = q + [0, 0, 0.13]
-        yield parallel(*(move(a, 2.2, target=q + [0, 0, 0.13], u=1.0, radius=radius + 0.035, label=label) for a, q in zip(held, low)))
+        yield parallel(*(move(a, 2.2, target=q + [0, 0, 0.13], u=1.0, radius=radius + 0.035, twist=t, label=label)
+                         for a, q, t in zip(held, low, twists or [0.0] * len(held))))
         yield parallel(*(move(a, 1.1, target=q, label=label) for a, q in zip(held, low)))
 
     def arm_home(self, held):
-        yield parallel(*(move(a, 2.0, u=0.0, radius=0.03, label='arms going home') for a in held))
+        yield parallel(*(move(a, 2.0, u=0.0, radius=0.03, twist=0.0, label='arms going home') for a in held))
         for a in held:
             a.radius = None
 
@@ -156,8 +158,25 @@ class Hands:
             held, grip, half, lat, finger = plan[:5]
             self.tell(f'Picking up the {name}' + (' with both hands.' if len(held) == 2 else '.'))
             yield from self.approach(plan)
-            yield from self.reach(held, self.palm_points(held, grip, half, lat), finger, f'reaching for the {name}')
-            yield parallel(*(move(a, 0.9, radius=finger + 0.003, label=f'gripping the {name}') for a in held))
+            twists = None
+            if thing.name in PHYSICAL:              # aim at the middle of it and turn the wrist to suit
+                middle = thing.geoms[len(thing.geoms) // 2]
+                grip = d.geom_xpos[middle].copy()
+                bend = d.geom_xpos[thing.geoms].mean(axis=0) - grip     # the ends curve this way
+                twists = [a.wrist_turn(np.arctan2(bend[1], bend[0])) for a in held]
+            yield from self.reach(held, self.palm_points(held, grip, half, lat), finger, f'reaching for the {name}', twists)
+            if thing.name in PHYSICAL:              # close as far as the motors can, then feel
+                torque = WEAK_STRENGTH if self.gentle else FINGER_STRENGTH
+                for a in held:
+                    self.physics.set_strength(a.side, torque)
+                yield parallel(*(move(a, 0.9, radius=0.0, label=f'gripping the {name}') for a in held))
+                yield 0.3, lambda t: None
+                if sum(f > 0.02 for a in held for f in self.physics.touches(a.side)) < 1:
+                    self.tell(f'I do not feel the {name}. I missed it.')
+                    yield from self.arm_home(held)
+                    continue
+            else:
+                yield parallel(*(move(a, 0.9, radius=finger + 0.003, label=f'gripping the {name}') for a in held))
             self.pose()
             P, F = self.frame(held)
             self.carried[thing] = (held, F.T @ (thing.pos - P), F.T @ d.xmat[thing.body].reshape(3, 3))
@@ -175,6 +194,8 @@ class Hands:
 
     def set_down(self, thing, origin, quat, plan_hint=None):
         """the robot is standing in place: lower the thing to 'origin', let go, arms home"""
+        if thing not in self.carried:
+            return
         held, offset, R = self.carried[thing]
         lo, hi = thing.box()
         grip_h = GRIP[thing.name][1]
@@ -188,8 +209,9 @@ class Hands:
         palms = [self.to_torso(p) for p in self.palm_points(held, grip, half, lat)]
         yield parallel(*(move(a, 1.6, target=q + [0, 0, 0.13], label=f'putting down the {thing.name}') for a, q in zip(held, palms)))
         yield parallel(*(move(a, 1.1, target=q, label=f'putting down the {thing.name}') for a, q in zip(held, palms)))
-        del self.carried[thing]
-        d.mocap_pos[thing.mocap], d.mocap_quat[thing.mocap] = origin, quat
+        self.carried.pop(thing, None)
+        if thing.name not in PHYSICAL:              # physical things just fall into place when let go
+            d.mocap_pos[thing.mocap], d.mocap_quat[thing.mocap] = origin, quat
         mujoco.mj_forward(m, d)
         rebuild_map(skip=self.carried)
         radius = GRIP[thing.name][2]
@@ -215,7 +237,8 @@ class Hands:
                 continue
             self.tell(f'Putting the {thing.name} back.')
             yield from self.approach((None, None, None, None, None, spot[1], spot[2], spot[3]))
-            yield from self.set_down(thing, origin, quat)
+            if thing in self.carried:
+                yield from self.set_down(thing, origin, quat)
 
     def place_ahead(self, thing, support=None):
         """a free spot just in front of the robot: (x, y, z) or None"""
@@ -274,6 +297,8 @@ class Hands:
                 return
             self.tell(f'Putting the {thing.name} on the {support}.')
             yield from self.approach((None, None, None, None, None, spot[1], spot[2], spot[3]))
+            if thing not in self.carried:           # it slipped out on the way
+                return
             origin = self.place_ahead(thing, support=sup.body)
             if origin is None:
                 self.tell(f'There is no free space on the {support}.')
