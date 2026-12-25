@@ -4,19 +4,6 @@
 
 A walking and flying robot with two octopus-style arms. It is designed in Autodesk Fusion and driven by voice in a MuJoCo living room.
 
-<p>
-<img src="docs/images/logos/fusion.svg" alt="Autodesk Fusion" height="34">
-<img src="docs/images/logos/python.svg" alt="Python" height="34">
-<img src="docs/images/logos/mujoco.svg" alt="MuJoCo" height="34">
-<img src="docs/images/logos/numpy.svg" alt="NumPy" height="34">
-<img src="docs/images/logos/whisper.svg" alt="Whisper" height="34">
-<img src="docs/images/logos/anaconda.svg" alt="Anaconda" height="34">
-<img src="docs/images/logos/windows.svg" alt="Windows" height="34">
-<img src="docs/images/logos/powershell.svg" alt="PowerShell" height="34">
-<img src="docs/images/logos/pytest.svg" alt="pytest" height="34">
-<img src="docs/images/logos/github.svg" alt="GitHub" height="34">
-</p>
-
 <p><img src="docs/images/sim_live_window.png" alt="The running program with camera, depth, segmentation and LiDAR panels"></p>
 
 ## What it can do
@@ -42,16 +29,6 @@ A walking and flying robot with two octopus-style arms. It is designed in Autode
 </table>
 
 The full model is in [`cad/robotto.f3d`](cad/robotto.f3d).
-
-Hardware represented in the model:
-
-<p>
-<img src="docs/images/logos/intel.svg" alt="Intel RealSense D435i" height="34">
-<img src="docs/images/logos/nvidia.svg" alt="NVIDIA Jetson Xavier" height="34">
-<img src="docs/images/logos/amd.svg" alt="AMD Kria KV260" height="34">
-</p>
-
-The head also carries the neck joint, microphone and speaker openings, and the 3D LiDAR sits under it.
 
 ## The simulation (MuJoCo)
 
