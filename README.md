@@ -4,7 +4,9 @@
 
 A walking and flying robot with two octopus-style arms. It is designed in Autodesk Fusion and driven by voice in a MuJoCo living room.
 
-<p><img src="docs/images/sim_live_window.png" alt="The running program with camera, depth, segmentation and LiDAR panels"></p>
+<p><img src="docs/images/control_centre.png" alt="The control centre window with camera, depth, segmentation, LiDAR and touch panels, the conversation and command buttons"></p>
+
+Two windows open. MuJoCo shows the room and the robot. The **control centre** (above) shows what the robot senses, what it is doing, and the conversation with it, where you can type or click commands.
 
 ## What it can do
 
@@ -69,7 +71,7 @@ pip install -r requirements.txt
 python -m RobOtto          # on macOS: mjpython -m RobOtto
 ```
 
-Linux also needs PortAudio for the microphone (`sudo apt install libportaudio2`). Spoken replies are Windows only. macOS has not been tried.
+Linux also needs PortAudio for the microphone and Tk for the control centre (`sudo apt install libportaudio2 python3-tk`). Spoken replies are Windows only. macOS has not been tried.
 
 Say or type a command. The full list is in [docs/commands.md](docs/commands.md).
 
@@ -81,7 +83,7 @@ robotto/
 ├── scripts/setup.bat       one-time setup
 ├── requirements.txt
 ├── robotto/                 the Python package  (python -m RobOtto)
-│   ├── app.py              viewer window and main loop
+│   ├── app.py              main loop: MuJoCo window and control centre
 │   ├── config.py           paths and tuning numbers
 │   ├── maths.py            geometry helpers
 │   ├── simulation.py       MuJoCo model and robot state
@@ -91,7 +93,7 @@ robotto/
 │   ├── perception/         camera, segmentation, LiDAR
 │   ├── world/              objects in the room, map and path finding
 │   ├── voice/              speech recognition, command parser, replies
-│   └── ui/                 on-screen panels
+│   └── ui/                 control centre window
 ├── assets/                 scene.xml, arm description, meshes
 ├── cad/                    Autodesk Fusion model
 ├── tests/                  parser and behaviour tests

@@ -1,0 +1,80 @@
+"""The simulation's side of the control centre: starts it, feeds it and collects its commands."""
+import queue
+import multiprocessing as mp
+
+from ..config import STAND_Z
+from ..motion.arms import arms
+from ..simulation import st
+from .dashboard import run
+
+DOING = dict(pick='Picking up', put_back='Putting back', put_down='Putting down', put_on='Putting on', bring='Bringing', goto='Going to',
+             go='Moving', wander='Walking around', turn='Turning', takeoff='Taking off', land='Landing', height='Changing height',
+             come='Coming to you', look='Looking', where='Looking for', see='Looking around', holding='Checking my hands', grip='Changing my grip')
+
+
+def describe(action, info):
+    things = info.get('things') or []
+    target = info.get('thing') or info.get('support') or info.get('way') or ''
+    words = DOING.get(action, action)
+    if things:
+        words += ' the ' + ' and the '.join(things)
+    if target:
+        words = words.replace('Putting on', 'Putting it on') + (' ' if action == 'go' else ' the ') + target
+    return words
+
+
+class Link:
+    def __init__(self):
+        context = mp.get_context('spawn')
+        self.inbox, self.events, self.outbox = context.Queue(2), context.Queue(), context.Queue()
+        self.process = context.Process(target=run, args=(self.inbox, self.events, self.outbox), daemon=True)
+        self.process.start()
+        self.segment_size = (480, 271)
+        self.info = {}
+
+    def alive(self):
+        return self.process.is_alive()
+
+    def commands(self):
+        """what was typed or clicked in the window since last time"""
+        out = []
+        while True:
+            try:
+                kind, value = self.outbox.get_nowait()
+            except queue.Empty:
+                return out
+            if kind == 'command':
+                out.append(value)
+            elif kind == 'size':
+                self.segment_size = value
+
+    def said(self, who, text):
+        self.events.put((who, text))
+
+    def state(self, robot, mic):
+        """the facts shown next to the pictures"""
+        if robot.current is not None:
+            task = describe(robot.current_name, robot.info)
+        else:
+            task = 'Hovering, waiting for you' if robot.air else 'Waiting for your command'
+        detail = 'Right now: ' + st['phase']
+        if robot.actions:
+            detail += '\nNext: ' + ', then '.join(describe(a, i).lower() for a, i in robot.actions)
+        detail += f"\nPosition {st['xy'][0]:+.1f}, {st['xy'][1]:+.1f} m, height {st['z'] - STAND_Z:.1f} m"
+        return dict(task=task, detail=detail, mode='Flying' if st['z'] > STAND_Z + 0.02 else 'On the ground',
+                    holding=', '.join(t.name for t in robot.carried) or 'nothing', grip='weak' if robot.gentle else 'firm',
+                    mic=mic.replace('MIC: ', '').capitalize().replace('Listening - speak now', 'LISTENING'),
+                    touch={side: robot.physics.touches(side) for side in arms})
+
+    def show(self, state):
+        try:
+            self.inbox.put_nowait(state)
+        except queue.Full:                       # the window is still busy: skip this frame
+            pass
+
+    def close(self):
+        if self.alive():
+            self.events.put(('quit', ''))
+            self.process.join(2)
+            if self.process.is_alive():
+                self.process.terminate()

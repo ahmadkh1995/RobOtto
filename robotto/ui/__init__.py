@@ -1,2 +1,2 @@
-"""The pictures drawn over the 3D view."""
+"""The control centre window, and the lettering drawn on its pictures."""
 

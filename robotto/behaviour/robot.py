@@ -25,6 +25,7 @@ class Robot(Walking, Flying, Hands):
         self.carried = {}                       # thing -> (arms, offset, rotation)
         self.air, self.back_to, self.clicked, self.me = False, None, None, np.array([0.0, -2.0])
         self.message, self.say, self.look_around = '', [], lambda: []
+        self.log, self.info = [], {}            # everything said, and the details of the command being done
         self.last_thing, self.height, self.greeted = None, 1.75, False
         apply(); self.pose()
         self.physics = PhysicsWorld(THINGS)
@@ -71,6 +72,7 @@ class Robot(Walking, Flying, Hands):
     def tell(self, text):
         self.message = text.upper()
         self.say.append(text)
+        self.log.append(text)
 
     def where(self, thing):
         obj = find(thing)
@@ -97,11 +99,6 @@ class Robot(Walking, Flying, Hands):
                     self.physics.set_strength(a.side, WEAK_STRENGTH if weak else FINGER_STRENGTH)
         self.tell('My grip is weak now.' if weak else 'My grip is firm now.')
         yield 0.1, lambda t: None
-
-    def touch_report(self):
-        """the fingertip forces of the hands that hold something physical, as one line"""
-        hands = [a for thing, (held, _, _) in self.carried.items() if thing.name in PHYSICAL for a in held]
-        return ['TOUCH ' + a.side.upper() + ': ' + '  '.join(f'{f:.1f}' for f in self.physics.touches(a.side)) + ' N' for a in hands]
 
     def holding(self):
         names = [t.name for t in self.carried]
@@ -158,7 +155,7 @@ class Robot(Walking, Flying, Hands):
         table = dict(pick=self.pick, put_back=self.put_back, put_down=self.put_down, put_on=self.put_on, bring=self.bring, goto=self.goto,
                      go=self.go, wander=self.wander, turn=self.turn, takeoff=self.takeoff, land=self.land, height=self.change_height,
                      come=self.come, grip=self.grip, look=self.look, where=self.where, see=self.see, holding=self.holding)
-        self.current_name = action
+        self.current_name, self.info = action, info
         return table[action](**info)
 
     def step(self, dt):
