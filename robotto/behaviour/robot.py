@@ -2,14 +2,16 @@
 import numpy as np
 import mujoco
 
-from ..config import STAND_Z, SPIN
+from ..config import STAND_Z, SPIN, FINGER_STRENGTH, WEAK_STRENGTH
 from ..maths import smooth, wrap
 from ..motion.arms import arms
 from ..motion.flight import spin_down, vertical
 from ..motion.legs import STAND
+from ..physics.world import PhysicsWorld, PHYSICAL
 from ..simulation import m, d, st, apply, LEGQ
 from ..voice import commands
-from ..world.objects import find
+from ..world.navigation import rebuild_map
+from ..world.objects import find, THINGS
 from .flying import Flying
 from .hands import Hands
 from .walking import Walking
@@ -25,6 +27,9 @@ class Robot(Walking, Flying, Hands):
         self.message, self.say, self.look_around = '', [], lambda: []
         self.last_thing, self.height, self.greeted = None, 1.75, False
         apply(); self.pose()
+        self.physics = PhysicsWorld(THINGS)
+        self.gentle = False                     # a deliberately weak grip
+        self.lost = 0.0                         # seconds without any touch on a held thing
 
     def pose(self):
         mujoco.mj_kinematics(m, d)
@@ -32,10 +37,27 @@ class Robot(Walking, Flying, Hands):
             a.apply()
         mujoco.mj_kinematics(m, d)
         for thing, (held, offset, R) in self.carried.items():
+            if thing.name in PHYSICAL:               # only friction holds these; physics moves them
+                continue
             P, F = self.frame(held)
             q = np.zeros(4); mujoco.mju_mat2Quat(q, (F @ R).ravel())
             d.mocap_pos[thing.mocap], d.mocap_quat[thing.mocap] = P + F @ offset, q
         mujoco.mj_forward(m, d)
+
+    def feel(self, dt):
+        """notice from the fingertip sensors that something has slipped out of a hand"""
+        for thing, (held, _, _) in list(self.carried.items()):
+            if thing.name not in PHYSICAL:
+                continue
+            touching = any(f > 0.02 for a in held for f in self.physics.touches(a.side))
+            self.lost = 0.0 if touching else self.lost + dt
+            if self.lost > 0.3:
+                del self.carried[thing]
+                self.lost = 0.0
+                for a in held:
+                    a.radius = 0.04
+                rebuild_map(skip=self.carried)
+                self.tell(f'I dropped the {thing.name}.')
 
     def frame(self, held):
         """the moving frame a carried thing is fixed to: one palm, or half way between two"""
@@ -66,9 +88,26 @@ class Robot(Walking, Flying, Hands):
         self.tell('I can see ' + ', '.join(names) + '.' if names else 'I do not see any objects from here.')
         yield 0.1, lambda t: None
 
+    def grip(self, weak):
+        """how hard the finger motors may push; it applies at once to what is in the hands"""
+        self.gentle = weak
+        for thing, (held, _, _) in self.carried.items():
+            if thing.name in PHYSICAL:
+                for a in held:
+                    self.physics.set_strength(a.side, WEAK_STRENGTH if weak else FINGER_STRENGTH)
+        self.tell('My grip is weak now.' if weak else 'My grip is firm now.')
+        yield 0.1, lambda t: None
+
+    def touch_report(self):
+        """the fingertip forces of the hands that hold something physical, as one line"""
+        hands = [a for thing, (held, _, _) in self.carried.items() if thing.name in PHYSICAL for a in held]
+        return ['TOUCH ' + a.side.upper() + ': ' + '  '.join(f'{f:.1f}' for f in self.physics.touches(a.side)) + ' N' for a in hands]
+
     def holding(self):
         names = [t.name for t in self.carried]
-        self.tell('I am holding the ' + ' and the '.join(names) + '.' if names else 'I am not holding anything.')
+        felt = sum(f > 0.02 for t, (held, _, _) in self.carried.items() if t.name in PHYSICAL for a in held for f in self.physics.touches(a.side))
+        feel = f' I can feel it with {felt} fingertips.' if felt else ''
+        self.tell('I am holding the ' + ' and the '.join(names) + '.' + feel if names else 'I am not holding anything.')
         yield 0.1, lambda t: None
 
     def settle(self):
@@ -106,7 +145,7 @@ class Robot(Walking, Flying, Hands):
                 self.current, self.seg = self.settle(), None
                 self.tell('Stopping.')
             elif action == 'help':
-                self.tell('Say walk, turn, fly, land, stop, pick up, put down, put on, bring me, look, or what do you see.')
+                self.tell('Say walk, turn, fly, land, stop, pick up, put down, put on, grip weakly or firmly, bring me, look, or what do you see.')
             else:
                 if self.current and self.current_name == 'wander':        # a new order ends the stroll
                     self.current.close()
@@ -118,7 +157,7 @@ class Robot(Walking, Flying, Hands):
     def start(self, action, info):
         table = dict(pick=self.pick, put_back=self.put_back, put_down=self.put_down, put_on=self.put_on, bring=self.bring, goto=self.goto,
                      go=self.go, wander=self.wander, turn=self.turn, takeoff=self.takeoff, land=self.land, height=self.change_height,
-                     come=self.come, look=self.look, where=self.where, see=self.see, holding=self.holding)
+                     come=self.come, grip=self.grip, look=self.look, where=self.where, see=self.see, holding=self.holding)
         self.current_name = action
         return table[action](**info)
 
@@ -147,3 +186,6 @@ class Robot(Walking, Flying, Hands):
                 st['angle'] += SPIN * dt
         apply()
         self.pose()
+        self.physics.step(dt)
+        mujoco.mj_forward(m, d)
+        self.feel(dt)

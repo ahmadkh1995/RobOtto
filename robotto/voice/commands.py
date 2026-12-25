@@ -16,9 +16,12 @@ OTHER = ('forward forwards ahead straight back backward backwards left right up 
          'both two hand hands arm arms and then with to towards toward the a an on onto in into meter meters metre metres step steps degrees '
          'one three four five half what do you see holding where is are red blue off of again more bit little all everything can please robot').split()
 KNOWN = set(WORDS) | set(VERB) | set(OTHER)
+WEAK = 'weak weakly weaker gently gentle softly loose loosely loosen'.split()
+STRONG = 'strong strongly stronger firm firmly tight tightly tighter'.split()
+KNOWN |= set(WEAK) | set(STRONG) | {'grip'}
 NUMBERS = dict(a=1, an=1, one=1, two=2, three=3, four=4, five=5, half=0.5, ten=10, ninety=90)
 PROMPT = ('Robot voice commands: walk forward, walk to the table, turn left, stop, take off, fly to the sofa, land, '
-          'pick up the banana with two hands, pick up the apple and the cup, put it on the table, put it back, what do you see.')
+          'pick up the banana with two hands, pick up the apple and the cup, grip weakly, grip firmly, put it on the table, put it back, what do you see.')
 
 
 def words_of(text):
@@ -83,6 +86,10 @@ def parse(text):
         pointed = has('there', 'here') and not has('me')
         if 'stop' in verbs:
             result = [('stop', {})] + result; continue
+        if has(*WEAK) or has(*STRONG):                     # "grip weakly", "pick up the banana firmly"
+            result.append(('grip', dict(weak=has(*WEAK))))
+            if not things or 'pick' not in verbs:
+                continue
         if 'help' in verbs and len(ws) <= 3:
             result.append(('help', {})); continue
         if has('what') and has('see'):
