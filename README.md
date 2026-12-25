@@ -132,5 +132,8 @@ The tests run without a window: they check the command parser, a full pick, fly,
 ## Roadmap
 
 1. Give the other objects the same physics as the banana.
-2. Physics for walking and flying, with balance control.
-3. Learn the grip with deep reinforcement learning.
+2. A proper two-hand grip on the edges of the book, so that fingers do not pass into it; check the bowl, laptop and other objects too.
+3. Collisions between the banana and the robot's arms and body.
+4. Physics for walking and flying, with balance control.
+5. Real SLAM: the robot estimates its own position and recognises objects from its sensors, instead of getting them from the simulator.
+6. Learn the grip with deep reinforcement learning.
