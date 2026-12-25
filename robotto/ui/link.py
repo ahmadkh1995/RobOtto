@@ -30,7 +30,7 @@ class Link:
         self.process = context.Process(target=run, args=(self.inbox, self.events, self.outbox), daemon=True)
         self.process.start()
         self.segment_size = (480, 271)
-        self.info = {}
+        self.reset_map = False
 
     def alive(self):
         return self.process.is_alive()
@@ -45,6 +45,8 @@ class Link:
                 return out
             if kind == 'command':
                 out.append(value)
+            elif kind == 'reset_map':
+                self.reset_map = True
             elif kind == 'size':
                 self.segment_size = value
 

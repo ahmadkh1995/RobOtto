@@ -15,7 +15,7 @@ RAYS = 600                                   # rays per step
 
 CLOUD = 7000                                 # points shown in the small LiDAR view
 
-scan = dict(n=0, cloud=np.zeros((0, 3)), image=np.full((22, 120, 3), 18, np.uint8))
+scan = dict(n=0, cloud=np.zeros((0, 3)), image=np.full((22, 120, 3), 18, np.uint8), new=[])
 
 
 def lidar_scan():
@@ -41,6 +41,7 @@ def lidar_scan():
             scan['image'][rw, c] = 18
     if hits:
         scan['cloud'] = np.vstack([scan['cloud'], hits])[-CLOUD:]
+        scan['new'] = scan['new'][-30:] + [(origin, np.array(hits))]      # for the map
 
 HEIGHTS = np.array([0.0, 0.05, 0.3, 0.6, 0.9, 1.2])
 

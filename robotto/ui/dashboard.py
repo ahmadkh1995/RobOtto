@@ -10,6 +10,8 @@ from tkinter import font as tkfont
 
 import numpy as np
 
+from .mapview import MapView
+
 BG, CARD, EDGE = '#0e1217', '#171d25', '#27313d'
 TEXT, DIM, ACCENT = '#e8eef5', '#8694a5', '#4cc2ff'
 YOU, GOOD, WARN = '#ffcf66', '#5fd38d', '#ff6b6b'
@@ -106,9 +108,10 @@ class Dashboard:
         root.grid_columnconfigure(1, minsize=380)
         root.grid_rowconfigure(1, weight=1)
         self.header()
-        self.sensors()
+        self.tabs()
         self.side()
-        self.sizes = None
+        self.sizes, self.map_data, self.tab = None, None, None
+        self.open('sensors')
         root.after(30, self.poll)
 
     # ---------------------------------------------------------------- layout
@@ -125,9 +128,38 @@ class Dashboard:
             self.chips[key] = tk.Label(chip, text='...', bg=CARD, fg=TEXT, font=(FAMILY, 10))
             self.chips[key].pack(side='left', padx=(0, 8))
 
-    def sensors(self):
-        area = tk.Frame(self.root, bg=BG)
-        area.grid(row=1, column=0, sticky='nsew', padx=(10, 4), pady=(0, 10))
+    def tabs(self):
+        holder = tk.Frame(self.root, bg=BG)
+        holder.grid(row=1, column=0, sticky='nsew', padx=(10, 4), pady=(0, 10))
+        holder.grid_columnconfigure(0, weight=1)
+        holder.grid_rowconfigure(1, weight=1)
+        strip = tk.Frame(holder, bg=BG)
+        strip.grid(row=0, column=0, sticky='w', padx=3)
+        self.pages, self.tab_buttons = {}, {}
+        for key, title in (('sensors', 'Sensors'), ('map', 'Map')):
+            button = tk.Button(strip, text=title, command=lambda k=key: self.open(k), relief='flat', bd=0, highlightthickness=0,
+                               padx=22, pady=5, font=(FAMILY, 11, 'bold'), cursor='hand2', activebackground=EDGE, activeforeground=TEXT)
+            button.pack(side='left', padx=(0, 4))
+            self.tab_buttons[key] = button
+        self.pages['sensors'] = self.sensors(holder)
+        style = dict(BG=BG, CARD=CARD, EDGE=EDGE, TEXT=TEXT, DIM=DIM, FAMILY=FAMILY)
+        self.pages['map'] = self.map = MapView(holder, style, lambda: self.outbox.put(('reset_map', True)))
+        for page in self.pages.values():
+            page.grid(row=1, column=0, sticky='nsew')
+
+    def open(self, key):
+        self.tab = key
+        for name, page in self.pages.items():
+            if name == key:
+                page.grid()
+            else:
+                page.grid_remove()
+            self.tab_buttons[name].configure(bg=ACCENT if name == key else CARD, fg=BG if name == key else DIM)
+        if key == 'map' and self.map_data:
+            self.root.after(60, lambda: self.map.show(self.map_data))
+
+    def sensors(self, holder):
+        area = tk.Frame(holder, bg=BG)
         for c in range(3):
             area.grid_columnconfigure(c, weight=1, uniform='col')
         for r in range(2):
@@ -138,6 +170,7 @@ class Dashboard:
             card.grid(row=n // 3, column=n % 3, sticky='nsew', padx=3, pady=3)
         self.touch = Touch(area)
         self.touch.grid(row=1, column=2, sticky='nsew', padx=3, pady=3)
+        return area
 
     def side(self):
         side = tk.Frame(self.root, bg=BG, width=380)
@@ -207,11 +240,15 @@ class Dashboard:
         for key, colour in (('mode', ACCENT if s['mode'] == 'Flying' else TEXT), ('holding', GOOD if s['holding'] != 'nothing' else DIM),
                             ('grip', WARN if s['grip'] == 'weak' else TEXT), ('mic', GOOD if 'LISTENING' in s['mic'] else TEXT)):
             self.chips[key].configure(text=s[key], fg=colour)
+        self.map_data = s['map']
+        if self.tab == 'map':
+            self.map.show(self.map_data)
+            return
         self.touch.show(s['touch'])
         for key, img in s['pictures'].items():
             self.pictures[key].show(img)
         room = self.pictures['segment'].room((362, 640))     # drawn by the simulation at exactly this size,
-        if room != self.sizes:                               # so that the names stay sharp
+        if room != self.sizes and room[0] > 100:             # so that the names stay sharp
             self.sizes = room
             self.outbox.put(('size', room))
 

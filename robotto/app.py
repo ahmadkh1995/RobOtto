@@ -8,15 +8,16 @@ from .behaviour.robot import Robot
 from .config import CW, CH
 from .motion.flight import draw_discs
 from .perception.camera import camera_capture, depth_picture
-from .perception.lidar import lidar_scan, lidar_panel
+from .perception.lidar import lidar_scan, lidar_panel, scan
 from .perception.segmentation import segmentation_panel, visible
 from .simulation import m, d
 from .ui.link import Link
 from .voice.io import Voice, heard
+from .world.mapping import Mapper
 
 
 def main():
-    robot, voice, link = Robot(), Voice(), Link()
+    robot, voice, link, mapper = Robot(), Voice(), Link(), Mapper()
     colour, depth, segment = (mujoco.Renderer(m, CH, CW) for _ in range(3))
     depth.enable_depth_rendering()
     segment.enable_segmentation_rendering()
@@ -50,14 +51,23 @@ def main():
             while robot.log:
                 link.said('robot', robot.log.pop(0))
             voice.update(robot)
+            for origin, points in scan['new']:
+                mapper.add_lidar(origin, points)
+            scan['new'] = []
+            mapper.follow()
+            if link.reset_map:
+                mapper.reset()
+                link.reset_map = False
             last = now
             frame += 1
             if frame % 5 == 0 and link.alive():
                 rgb, z, seg = camera_capture(colour, depth, segment)
                 sweep = lidar_panel()
+                mapper.add_camera(z, seg, {t.body for t in robot.carried})
                 state = link.state(robot, voice.status)
                 state['pictures'] = dict(camera=rgb, depth=depth_picture(z), segment=segmentation_panel(rgb, z, seg, *link.segment_size),
                                          lidar=sweep[1:335, 1:-1], range=sweep[345:-1, 1:-1])
+                state['map'] = mapper.snapshot()
                 link.show(state)
             v.sync()
             time.sleep(max(0, 1 / 60 - (time.time() - now)))
