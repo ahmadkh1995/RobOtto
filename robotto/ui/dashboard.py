@@ -16,7 +16,7 @@ from .mapview import MapView
 from .mic import Mic
 from .raster import Picture as Raster
 
-PICTURES = dict(camera=('Colour camera', 'RealSense D435i'), segment=('Segmentation', 'object, distance'),
+PICTURES = dict(camera=('Colour camera', 'RealSense D435i'), segment=('Recognition', 'neural network'),
                 depth=('Depth', 'warm near  ·  cool far'), lidar=('3D LiDAR', 'front up  ·  rings 1 m'),
                 range=('Range scan', '360°, front centred'))
 COMMANDS = [('Walk to the table', 'walk to the table'), ('Pick up the banana', 'pick up the banana'), ('Take off', 'fly'), ('Land', 'land'),
@@ -133,7 +133,7 @@ class Dashboard:
         root.grid_columnconfigure(0, weight=1)
         root.grid_columnconfigure(1, minsize=px(372))
         root.grid_rowconfigure(2, weight=1)
-        self.sizes, self.map_data, self.tab, self.started = None, None, None, time.time()
+        self.map_data, self.tab, self.started = None, None, time.time()
         self.header()
         self.tabs()
         self.side()
@@ -189,7 +189,7 @@ class Dashboard:
             for widget in (tab, name):
                 widget.bind('<Button-1>', lambda e, k=key: self.open(k))
             self.tab_buttons[key] = (name, bar)
-        self.map = MapView(holder, lambda: self.outbox.put(('reset_map', True)))
+        self.map = MapView(holder, lambda: self.outbox.put(('reset_map', True)), lambda: self.outbox.put(('move_robot', True)))
         self.pages = dict(sensors=self.sensors(holder), map=self.map)
         for page in self.pages.values():
             page.grid(row=1, column=0, sticky='nsew')
@@ -323,10 +323,6 @@ class Dashboard:
                 self.pictures[key].show(*img)
             else:
                 self.pictures[key].show(img)
-        room = self.pictures['segment'].room((362, 640))     # drawn by the simulation at exactly this size,
-        if room != self.sizes and room[0] > 100:             # so that the outlines stay sharp
-            self.sizes = room
-            self.outbox.put(('size', room))
 
     def poll(self):
         try:
