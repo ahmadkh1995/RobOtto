@@ -4,20 +4,34 @@
 
 A walking and flying robot with two octopus-style arms. It is designed in Autodesk Fusion and driven by voice in a MuJoCo living room.
 
-<p><img src="docs/images/control_centre.png" alt="The control centre window with camera, depth, segmentation, LiDAR and touch panels, the conversation and command buttons"></p>
+<p><img src="docs/images/control_centre.png" alt="The control centre window with camera, recognition, depth, LiDAR and touch panels, the conversation and command buttons"></p>
 
 Two windows open. MuJoCo shows the room and the robot. The **control centre** (above) shows what the robot senses, what it is doing, and the conversation with it, where you can type or click commands. The microphone symbol next to Send lights up while you are talking; click it to mute or unmute.
 
-Its **Map** tab fills in as the robot moves: the LiDAR draws walls, furniture and free floor on a grid, and the labelled camera picture adds each object's name and approximate position. The view rescales as the known area grows. The robot's own position comes from the simulator, so this is mapping without SLAM.
+Its **Map** tab shows the map the robot builds for itself (**SLAM**): walls, furniture and free floor from the LiDAR, objects recognised by a neural network, and where the robot believes it is, with the true error next to it. Press "Compare with the truth" to see the real path and the drift without SLAM, or "Move the robot (test)" to pick it up and watch it find itself again.
 
-<p><img src="docs/images/control_centre_map.png" alt="The Map tab: a grid map of the room with labelled objects, the path the robot walked and a list of object positions"></p>
+<p><img src="docs/images/control_centre_map.png" alt="The Map tab: the SLAM map of the room with recognised objects, the path walked, loop closures and the position error"></p>
 
 ## What it can do
 
 - **Listen and answer:** "walk to the table and pick up the banana", "fly to the sofa", "what do you see", "stop".
 - **Walk** around furniture on two legs, **unfold** four propeller arms, **fly** and **land**.
 - **Handle objects** with two bendable arms and three-finger hands, also while flying.
-- **Sense** with a head depth camera, a labelled (segmented) view and a 3D LiDAR.
+- **Sense** with a head depth camera, a 3D LiDAR, an inertial sensor and a neural network that names what it sees.
+- **Map and localise itself** with its own SLAM, walking or flying, and find itself again after being moved.
+
+## SLAM
+
+The robot gets noisy sensor readings and nothing else: no position and no object names from the simulator. It matches LiDAR scans against its own map, closes loops, notices when it is lost and relocalises. How it works and what its limits are: [docs/slam.md](docs/slam.md).
+
+| Measured in the simulation | With SLAM | Without (odometry alone) |
+|---|---|---|
+| Walking round the room, position error (rms) | 0.6 – 0.8 cm | 36 – 77 cm off at the end |
+| Walking and flying, position error (rms) | 0.9 – 1.1 cm | several metres off at the end |
+| Picked up and put elsewhere (4 places) | found itself in 3 – 4 s | stays lost |
+| Objects on the map after a walk (30 in the room) | 29 – 30 found; live runs sometimes add an extra box | |
+
+With roughly double the sensor noise the error grows to about 9 cm, and it still tracks. Reproduce with `python tools/evaluate_slam.py`.
 
 ## The design (Autodesk Fusion)
 
@@ -94,14 +108,16 @@ robotto/
 │   ├── behaviour/          what each command does: walking, flying, hands
 │   ├── motion/             leg kinematics, walking, flight, octopus arms
 │   ├── physics/            forces on the hands and the banana
-│   ├── perception/         camera, segmentation, LiDAR
-│   ├── world/              objects in the room, map and path finding
+│   ├── perception/         camera, LiDAR
+│   ├── slam/               sensors, localisation, mapping, object recognition
+│   ├── world/              objects in the room and path finding
 │   ├── voice/              speech recognition, command parser, replies
 │   └── ui/                 control centre window
-├── assets/                 scene.xml, arm description, meshes
+├── assets/                 scene.xml, arm description, meshes, recognition network
+├── tools/                  train the network, measure SLAM
 ├── cad/                    Autodesk Fusion model
-├── tests/                  parser and behaviour tests
-└── docs/                   commands and images
+├── tests/                  parser, behaviour and SLAM tests
+└── docs/                   commands, SLAM and images
 ```
 
 ## Tests
@@ -111,7 +127,7 @@ pip install pytest
 pytest
 ```
 
-The tests run without a window: they check the command parser, a full pick, fly, land and put-down sequence, and that a weak grip drops the banana.
+The tests run without a window: they check the command parser, a full pick, fly, land and put-down sequence, that a weak grip drops the banana, and that SLAM tracks the robot and finds it again after it has been moved.
 
 ## What is simulated, and what is not
 
@@ -127,7 +143,9 @@ The tests run without a window: they check the command parser, a full pick, fly,
 - Walking and flying are computed poses, with no balance or thrust.
 - The other objects are attached to the hand; they have no weight and cannot slip.
 - The banana collides with the room and the fingers, but not with the arms or the body.
-- Segmentation labels come from the simulator, not from a neural network.
+- Walking to things and picking them up use the simulator's positions, not the robot's own map.
+
+**Estimated, not given (the map).** The robot's position on the map and the objects on it come from noisy simulated sensors. The network that names objects was trained on pictures of this simulated room only.
 
 ## Roadmap
 
@@ -135,5 +153,4 @@ The tests run without a window: they check the command parser, a full pick, fly,
 2. A proper two-hand grip on the edges of the book, so that fingers do not pass into it; check the bowl, laptop and other objects too.
 3. Collisions between the banana and the robot's arms and body.
 4. Physics for walking and flying, with balance control.
-5. Real SLAM: the robot estimates its own position and recognises objects from its sensors, instead of getting them from the simulator.
-6. Learn the grip with deep reinforcement learning.
+5. Learn the grip with deep reinforcement learning.
