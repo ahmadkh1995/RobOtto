@@ -2,14 +2,17 @@
 import numpy as np
 
 from ..config import DEPTH_MAX
-from ..simulation import d
+from ..simulation import m, d
 
 
-def camera_capture(colour, depth, segment):
-    """colour, depth and object-number pictures from the head camera"""
-    for r in (colour, depth, segment):
+CAMERA = m.camera('realsense').id
+
+
+def camera_capture(colour, depth):
+    """colour and depth pictures from the head camera, and where the camera is"""
+    for r in (colour, depth):
         r.update_scene(d, camera='realsense')
-    return colour.render().copy(), depth.render().copy(), segment.render().copy()
+    return colour.render().copy(), depth.render().copy(), d.cam_xpos[CAMERA].copy(), d.cam_xmat[CAMERA].reshape(3, 3).copy()
 
 
 # a smooth, even colour scale (after Google's "turbo")

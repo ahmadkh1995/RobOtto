@@ -35,10 +35,6 @@ BANANA_FRICTION = 0.9
 FINGER_STRENGTH = 0.25                        # largest torque of a finger motor, Nm
 WEAK_STRENGTH = 0.012                         # a grip too weak to carry the banana
 
-# the map the robot builds
-MAP_CELL, MAP_SPAN = 0.1, 20.0                # size of a grid cell and of the whole grid
-LIDAR_MAP_RANGE = 2.5                         # LiDAR hits farther than this are not trusted for the map
-CAMERA_MAP_RANGE = 3.0                        # the same for objects seen by the camera
 
 # head camera
 CW, CH = 640, 362

@@ -1,0 +1,3 @@
+# only needed to train the object recognition network again (tools/)
+jax
+onnx

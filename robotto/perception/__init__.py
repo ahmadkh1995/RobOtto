@@ -1,2 +1,2 @@
-"""What the robot senses: LiDAR, depth camera and segmentation."""
+"""What the robot senses: the LiDAR and the depth camera."""
 

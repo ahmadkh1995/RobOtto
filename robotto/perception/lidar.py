@@ -3,45 +3,56 @@ import numpy as np
 import mujoco
 
 from ..simulation import m, d, st, TORSO
-from .segmentation import GEOM_OBJECT
 
 
 LIDAR = m.site('lidar').id
 
+# for each geom (and, last, "nothing"): the body number if it belongs to an object, else -1. The LiDAR filters out
+# returns from the robot itself with it; nothing else in the program is told what a geom is.
+GEOM_OBJECT = np.full(m.ngeom + 1, -1, np.int32)
+for _g in range(m.ngeom):
+    if m.body(m.geom_bodyid[_g]).name.startswith('obj:'):
+        GEOM_OBJECT[_g] = m.geom_bodyid[_g]
+
 
 SEE = np.array([1, 0, 1, 0, 0, 0], dtype=np.uint8)     # the room, and the robot's own legs and arms
 
-RAYS = 600                                   # rays per step
+RATE = 60000                                 # rays per second (a Livox Mid-360 sends 200 000)
 
 CLOUD = 7000                                 # points shown in the small LiDAR view
 
 scan = dict(n=0, cloud=np.zeros((0, 3)), image=np.full((22, 120, 3), 14, np.uint8), new=[])
 
 
-def lidar_scan():
-    """one slice of the sweep: 360 degrees round, 52 degrees down to 7 up (the sensor hangs upside down)"""
-    i = scan['n'] + np.arange(RAYS); scan['n'] += RAYS
+def lidar_scan(dt):
+    """the rays of the last dt seconds: 360 degrees round, 52 degrees down to 7 up (the sensor hangs upside down)"""
+    count = int(np.clip(RATE * dt, 200, 3000))
+    i = scan['n'] + np.arange(count); scan['n'] += count
     az = 2 * np.pi * ((i * 0.6180339887) % 1.0)
     el = np.radians(-52 + 59 * ((i * 0.7548776662) % 1.0))
     local = np.stack([np.cos(el) * np.cos(az), np.cos(el) * np.sin(az), np.sin(el)], axis=1)
     origin = d.site_xpos[LIDAR].copy()
-    gid = np.zeros(1, dtype=np.int32)
-    hits = []
+    rays = local @ d.site_xmat[LIDAR].reshape(3, 3).T
+    gid, far = np.zeros(count, dtype=np.int32), np.zeros(count)
+    try:
+        mujoco.mj_multiRay(m, d, origin, rays.ravel(), SEE, 1, TORSO, gid, far, None, count, 8.0)
+    except TypeError:                                  # MuJoCo before 3.5 has no "normal" argument
+        mujoco.mj_multiRay(m, d, origin, rays.ravel(), SEE, 1, TORSO, gid, far, count, 8.0)
+    seen = far >= 0
+    own = seen & (m.geom_bodyid[gid] > 0) & (GEOM_OBJECT[gid] < 0)       # its own legs, arms or propellers: filtered out
+    good = seen & ~own & (far > 0.1) & (far < 8)
     col = (((180 - np.degrees(az)) % 360) / 3).astype(int) % 120
     row = np.clip(((7 - np.degrees(el)) / 59 * 22).astype(int), 0, 21)
-    for v, c, rw in zip(local @ d.site_xmat[LIDAR].reshape(3, 3).T, col, row):
-        r = mujoco.mj_ray(m, d, origin, v, SEE, 1, TORSO, gid)
-        if r >= 0 and m.geom_bodyid[gid[0]] > 0 and GEOM_OBJECT[gid[0]] < 0:      # its own legs, arms or propellers: filtered out
-            scan['image'][rw, c] = (38, 43, 54)
-        elif 0.1 < r < 8:
-            hits.append(origin + r * v)
-            near = max(0.0, 1 - r / 4.5)
-            scan['image'][rw, c] = (int(34 + 150 * near), int(52 + 170 * near), int(86 + 169 * near))
-        else:
-            scan['image'][rw, c] = 14
-    if hits:
-        scan['cloud'] = np.vstack([scan['cloud'], hits])[-CLOUD:]
-        scan['new'] = scan['new'][-30:] + [(origin, np.array(hits))]      # for the map
+    near = np.maximum(0.0, 1 - far / 4.5)
+    colours = np.stack([34 + 150 * near, 52 + 170 * near, 86 + 169 * near], 1).astype(np.uint8)
+    scan['image'][row[~good], col[~good]] = 14
+    scan['image'][row[own], col[own]] = (38, 43, 54)
+    scan['image'][row[good], col[good]] = colours[good]
+    if good.any():
+        hits = origin + far[good, None] * rays[good]
+        scan['cloud'] = np.vstack([scan['cloud'], hits[::4]])[-CLOUD:]
+        scan['new'] = scan['new'][-30:] + [(origin, hits)]      # for SLAM
+
 
 HEIGHTS = np.array([0.0, 0.05, 0.3, 0.6, 0.9, 1.2])
 
