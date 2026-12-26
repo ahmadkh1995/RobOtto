@@ -2,18 +2,14 @@
 import numpy as np
 import mujoco
 
-from ..config import SPIN, STAND_Z
-from ..maths import smooth
-from ..simulation import m, d, st, LEGQ
-from .legs import STAND
+from ..config import SPIN
+from ..simulation import m, d, st
 
 
 def arms_segment(to_open, T=3.5):
     def update(t):
         x = min(t / T, 1)
         st.update(arms=x if to_open else 1 - x, phase='unfolding' if to_open else 'folding')
-        if to_open:
-            d.qpos[LEGQ] = STAND
     return T, update
 
 
@@ -41,11 +37,6 @@ def vertical(z0, z1, T, label):
         x = min(t / T, 1)
         z = z0 + (z1 - z0) * x ** 3 * (10 - 15 * x + 6 * x * x)
         st.update(z=z, angle=memo['a0'] + SPIN * t, spin=1.0, pitch=0.0, phase=label)
-        tuck = smooth((z - STAND_Z) / 0.3)    # bend the legs a little in the air
-        q = STAND.copy()
-        for i in (0, 5):
-            q[i + 1] -= 0.25 * tuck; q[i + 2] += 0.5 * tuck; q[i + 3] -= 0.25 * tuck
-        d.qpos[LEGQ] = q
     return T, update
 
 

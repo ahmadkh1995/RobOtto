@@ -27,6 +27,7 @@ class Flying:
                 return
             self.tell('Walking to open space first.')
             yield from self.walk_to(pad)
+        yield self.arrive()                     # stand still before the arms open
         yield from self.carry_pose(True)
         yield arms_segment(True)
         yield spin_up()
@@ -50,7 +51,7 @@ class Flying:
         def update(t):
             memo.setdefault('a0', st['angle'] - SPIN * t)
             x = smooth(t / T)
-            st.update(xy=start + v * x, z=self.height, pitch=0.08 * np.sin(np.pi * x) if face_travel else 0.0,
+            st.update(xy=start + v * x, z=self.height, pitch=0.0,
                       angle=memo['a0'] + SPIN * t, spin=1.0, phase='flying')
         yield T, update
 
@@ -69,7 +70,9 @@ class Flying:
             pad = self.nearest_pad(st['xy'])
             self.tell('Flying to a clear spot to land.')
             yield from self.fly_to(pad)
+        yield self.arrive()
         yield vertical(st['z'], STAND_Z, 4.0, 'landing')
+        yield self.arrive()                     # feet down and the weight on them
         self.air = False
         yield spin_down()
         yield arms_segment(False)

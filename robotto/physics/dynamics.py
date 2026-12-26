@@ -6,12 +6,20 @@ then drawn from where the body really is.
 """
 import numpy as np
 
+from ..config import STAND_Z, FLY, PHYSICS_DT, SHOVE
 from ..maths import smooth, wrap
 from .balance import Walker
 from .body import Body, SIDES, LEG, yaw_matrix
+from .flyer import Flyer
+
 TUCK = np.array([0.0, 0.0, -0.25, 0.5, -0.25, 0.0])          # legs bent a little in the air
 JOINTS = ([f'{s}_{j}' for s in SIDES for j in LEG] + ['neck_yaw', 'neck_pitch']
           + [f'arm{k}_{j}' for k in (1, 2, 3, 4) for j in ('swivel', 'fold')])
+
+
+def arm_angles(u):
+    """the propeller arms part of the way out: swing first, then raise"""
+    return {name: angle * smooth(u / 0.6 if name.endswith('swivel') else (u - 0.3) / 0.7) for name, angle in FLY.items()}
 
 
 class Dynamics:
@@ -22,6 +30,16 @@ class Dynamics:
         self.from_qpos = np.array([self.body.m.joint(n).qposadr[0] for n in JOINTS])
         self.to_qpos = np.array([picture.joint(n).qposadr[0] for n in JOINTS])
         self.reset(np.zeros(2), 0.0)
+
+    def reset(self, xy, heading):
+        """stand at rest at a place (used at the start, and by the test that moves the robot)"""
+        self.walker.reset(np.asarray(xy, float), heading)
+        self.flyer.idle()
+        self.body.push_force = np.zeros(3)
+        self.mode, self.lift, self.shove = 'ground', 0.0, None
+        self.previous = (np.array([*xy, STAND_Z], float), float(heading))
+
+    # ---- what the robot really does -----------------------------------------------------------------
 
     @property
     def stepping(self):
