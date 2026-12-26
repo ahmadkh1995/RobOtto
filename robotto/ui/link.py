@@ -29,8 +29,7 @@ class Link:
         self.inbox, self.events, self.outbox = context.Queue(2), context.Queue(), context.Queue()
         self.process = context.Process(target=run, args=(self.inbox, self.events, self.outbox), daemon=True)
         self.process.start()
-        self.segment_size = (480, 271)
-        self.reset_map = False
+        self.reset_map, self.move_robot = False, False
         self.meter = None
         self.mute_clicks = 0
 
@@ -51,8 +50,8 @@ class Link:
                 self.mute_clicks += 1
             elif kind == 'reset_map':
                 self.reset_map = True
-            elif kind == 'size':
-                self.segment_size = value
+            elif kind == 'move_robot':
+                self.move_robot = True
 
     def said(self, who, text):
         self.events.put((who, text))
@@ -62,7 +61,7 @@ class Link:
             self.meter = meter
             self.events.put(('mic', meter))
 
-    def state(self, robot, mic):
+    def state(self, robot, mic, position):
         """the facts shown next to the pictures"""
         if robot.current is not None:
             task = describe(robot.current_name, robot.info)
@@ -71,7 +70,9 @@ class Link:
         detail = 'Right now: ' + st['phase']
         if robot.actions:
             detail += '\nNext: ' + ', then '.join(describe(a, i).lower() for a, i in robot.actions)
-        detail += f"\nPosition {st['xy'][0]:+.1f}, {st['xy'][1]:+.1f} m, height {st['z'] - STAND_Z:.1f} m"
+        x, y, height, status = position
+        sure = dict(tracking='', starting=' (starting)', checking=' (checking)', lost=' (lost)')[status]
+        detail += f"\nMy estimate: {x:+.1f}, {y:+.1f} m, height {max(height, 0):.1f} m{sure}"
         return dict(task=task, detail=detail, mode='Flying' if st['z'] > STAND_Z + 0.02 else 'On the ground',
                     holding=', '.join(t.name for t in robot.carried) or 'nothing', grip='weak' if robot.gentle else 'firm',
                     mic=mic.replace('MIC: ', '').capitalize().replace('Listening - speak now', 'LISTENING'),

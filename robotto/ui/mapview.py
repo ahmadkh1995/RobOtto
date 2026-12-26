@@ -1,4 +1,5 @@
-"""The Map tab: the floor plan as far as it is known, the objects found on it and where the robot is."""
+"""The Map tab: the map the robot builds for itself (SLAM) - floor plan, the objects its network recognised,
+where it believes it is, and how far off that is."""
 import math
 import time
 import tkinter as tk
@@ -7,12 +8,14 @@ from tkinter import font as tkfont
 import numpy as np
 
 from .raster import Picture
-from .theme import BG, PANEL, LINE, TEXT, SOFT, DIM, ACCENT, FONTS, Panel, button, rgb, px
+from .theme import BG, PANEL, LINE, TEXT, SOFT, DIM, ACCENT, GOOD, AMBER, BAD, FONTS, Panel, button, rgb, px
 
 UNKNOWN, FREE, FRONTIER = (12, 15, 20), (29, 35, 45), (60, 72, 92)
 SOLID, RIM = (62, 74, 95), (122, 138, 165)
 FIXED, LOOSE = (122, 162, 247), (229, 178, 103)        # furniture and fixtures; small things
 PILL = (15, 18, 24)
+LIVE, LOOP, TRUE, ODOMETRY = (105, 230, 220), (62, 207, 142), (240, 243, 250), (241, 106, 106)
+STATUS = dict(starting=('STARTING', AMBER), tracking=('TRACKING', GOOD), checking=('CHECKING', AMBER), lost=('LOST', BAD))
 HFOV = math.radians(68)                               # what the head camera sees from side to side
 
 
@@ -41,13 +44,20 @@ def smooth(layer, col, row):
     return top * (1 - fr) + low * fr
 
 
+def pieces(path):
+    """a path cut where it jumps: after the robot was carried off there is no way walked to draw"""
+    path = np.array(path, float).reshape(-1, 2)
+    cuts = np.nonzero(np.linalg.norm(np.diff(path, axis=0), axis=1) > 0.5)[0] + 1
+    return [p for p in np.split(path, cuts) if len(p) > 1]
+
+
 class MapView(tk.Frame):
-    def __init__(self, parent, on_reset):
+    def __init__(self, parent, on_reset, on_move):
         super().__init__(parent, bg=BG)
         self.grid_columnconfigure(0, weight=1)
         self.grid_columnconfigure(1, minsize=px(282))
         self.grid_rowconfigure(0, weight=1)
-        left = Panel(self, 'Occupancy map', 'grid 1 m  ·  point at a marker for details')
+        left = Panel(self, 'SLAM map', 'built from LiDAR, gyroscope, legs and camera  ·  grid 1 m')
         left.grid(row=0, column=0, sticky='nsew', padx=(0, 4))
         self.canvas = tk.Canvas(left.body, bg=hexa(UNKNOWN), highlightthickness=0, width=10, height=10)
         self.canvas.pack(fill='both', expand=True)
@@ -58,16 +68,23 @@ class MapView(tk.Frame):
         right = Panel(self, 'Detected objects')
         right.grid(row=0, column=1, sticky='nsew', padx=(4, 0))
         right.pack_propagate(False)
-        stats = tk.Frame(right.body, bg=PANEL)
-        stats.pack(fill='x', padx=12, pady=(10, 8))
         self.stats = {}
-        for n, (key, title) in enumerate((('objects', 'OBJECTS'), ('area', 'EXPLORED'), ('travel', 'TRAVELLED'))):
-            stats.grid_columnconfigure(n, weight=1, uniform='s')
-            self.stats[key] = tk.Label(stats, text='0', bg=PANEL, fg=TEXT, font=FONTS['big'])
-            self.stats[key].grid(row=0, column=n, sticky='w')
-            tk.Label(stats, text=title, bg=PANEL, fg=DIM, font=FONTS['tiny']).grid(row=1, column=n, sticky='w')
-        tk.Frame(right.body, bg=LINE, height=1).pack(fill='x')
-        button(right.body, 'Reset map', on_reset).pack(side='bottom', fill='x', padx=12, pady=10)
+        for rows, pady in (((('objects', 'OBJECTS'), ('area', 'EXPLORED'), ('travel', 'TRAVELLED')), (10, 6)),
+                           ((('position', 'OFF BY'), ('heading', 'HEADING OFF'), ('odometry', 'NO SLAM')), (6, 6)),
+                           ((('keyframes', 'KEYFRAMES'), ('loops', 'LOOPS'), ('share', 'SCAN FIT')), (6, 8))):
+            stats = tk.Frame(right.body, bg=PANEL)
+            stats.pack(fill='x', padx=12, pady=pady)
+            for n, (key, title) in enumerate(rows):
+                stats.grid_columnconfigure(n, weight=1, uniform='s')
+                self.stats[key] = tk.Label(stats, text='–', bg=PANEL, fg=TEXT, font=FONTS['big'])
+                self.stats[key].grid(row=0, column=n, sticky='w')
+                tk.Label(stats, text=title, bg=PANEL, fg=DIM, font=FONTS['tiny']).grid(row=1, column=n, sticky='w')
+            tk.Frame(right.body, bg=LINE, height=1).pack(fill='x')
+        button(right.body, 'Reset map', on_reset).pack(side='bottom', fill='x', padx=12, pady=(4, 10))
+        button(right.body, 'Move the robot (test)', on_move).pack(side='bottom', fill='x', padx=12, pady=4)
+        self.truth_button = button(right.body, 'Compare with the truth', self.toggle_truth)
+        self.truth_button.pack(side='bottom', fill='x', padx=12, pady=(8, 4))
+        self.show_truth = False
         self.list = tk.Text(right.body, bg=PANEL, fg=SOFT, relief='flat', highlightthickness=0, font=FONTS['small'], state='disabled',
                             width=10, height=4, padx=12, pady=4, cursor='arrow', wrap='none', tabs=(px(172), 'right', px(236), 'right'))
         self.list.pack(fill='both', expand=True)
@@ -83,6 +100,13 @@ class MapView(tk.Frame):
         self.floor_key, self.floor_pixels = None, None
         self.spots, self.rows, self.drawn, self.due = [], {}, 0.0, None
         self.fonts = {k: tkfont.Font(font=FONTS[k]) for k in ('caps', 'small', 'tiny')}
+
+    def toggle_truth(self):
+        """draws over the map where the robot really went, and where odometry alone would have put it"""
+        self.show_truth = not self.show_truth
+        self.truth_button.configure(text='Hide the truth' if self.show_truth else 'Compare with the truth')
+        if self.data:
+            self.draw()
 
     # ---------------------------------------------------------------- what the mouse points at
     def nearest(self, x, y):
@@ -138,6 +162,13 @@ class MapView(tk.Frame):
         if key != self.floor_key:                           # the floor plan changes less often than the robot moves
             self.floor_key, self.floor_pixels = key, self.floor(grid, cell, data['x0'], data['y0'], cw, ch, k, mx, my).pixels()
         pic = Picture(self.floor_pixels)
+        live = data['live']
+        if len(live):                                        # what the LiDAR sees at this moment
+            lx_, ly_ = X(live[:, 0]).astype(int), Y(live[:, 1]).astype(int)
+            ok = (lx_ >= 0) & (lx_ < cw - 1) & (ly_ >= 0) & (ly_ < ch - 1)
+            for dx in (0, 1):
+                for dy in (0, 1):
+                    pic.p[ly_[ok] + dy, lx_[ok] + dx] = pic.p[ly_[ok] + dy, lx_[ok] + dx] * 0.25 + np.array(LIVE, np.float32) * 0.75
         for gx in range(math.floor(mx - cw / 2 / k), math.ceil(mx + cw / 2 / k)):
             pic.line([(round(X(gx)) + 0.5, 0), (round(X(gx)) + 0.5, ch)], (255, 255, 255), 1, 0.045)
         for gy in range(math.floor(my - ch / 2 / k), math.ceil(my + ch / 2 / k)):
@@ -149,14 +180,27 @@ class MapView(tk.Frame):
         for reach, strength in ((1.8, 0.05), (1.2, 0.05), (0.6, 0.06)):            # the camera's view, fading out
             pic.polygon([(X(x), Y(y))] + [at(a, reach * k) for a in steps], rgb(ACCENT), strength)
 
-        if len(data['trail']) > 1:
-            steps_taken = np.array(data['trail'])                       # evened out: the body sways as it walks
+        for n, steps_taken in enumerate(pieces(data['trail'])):       # evened out: the body sways as it walks
             if len(steps_taken) > 8:
                 padded = np.pad(steps_taken, ((3, 3), (0, 0)), mode='edge')
                 steps_taken = np.stack([np.convolve(padded[:, a], np.ones(7) / 7, 'valid') for a in (0, 1)], 1)
             path = [(X(px), Y(py)) for px, py in steps_taken]
             pic.line(path, rgb(ACCENT), 1.8, 0.7)
-            pic.circle(*path[0], 4, fill=UNKNOWN, edge=rgb(ACCENT))
+            if n == 0:
+                pic.circle(*path[0], 4, fill=UNKNOWN, edge=rgb(ACCENT))
+
+        for kx, ky in data['keyframes']:                      # places SLAM remembers, and loops it has closed
+            pic.circle(X(kx), Y(ky), 2, fill=rgb(ACCENT), alpha=0.55)
+        for (ax, ay), (bx, by) in data['loops']:
+            pic.line([(X(ax), Y(ay)), (X(bx), Y(by))], LOOP, 1.4, 0.8)
+        if self.show_truth:
+            for path, colour in ((data['reckoning'], ODOMETRY), (data.get('true_trail') or [], TRUE)):
+                for part in pieces(path):
+                    pic.line([(X(px_), Y(py_)) for px_, py_ in part], colour, 1.2, 0.75)
+            if data.get('errors'):
+                tx, ty, ta = data['errors']['true']
+                pic.circle(X(tx), Y(ty), 15, edge=TRUE, width=1.5)
+                pic.line([(X(tx) + math.cos(ta) * 15, Y(ty) - math.sin(ta) * 15), (X(tx) + math.cos(ta) * 23, Y(ty) - math.sin(ta) * 23)], TRUE, 1.5)
 
         fixed = [o for o in objects if not o['movable']]
         loose = [o for o in objects if o['movable']]
@@ -218,11 +262,25 @@ class MapView(tk.Frame):
             pic.line([(end, ch - 23), (end, ch - 13)], (200, 210, 225), 1.5)
         texts.append((22 + length * k, ch - 18, f'{length} m', 'tiny', SOFT))
         lx = cw - 14
-        for title, colour in (('Unexplored', UNKNOWN), ('Free floor', FREE), ('Obstacle', SOLID), ('Item', LOOSE), ('Furniture', FIXED)):
+        for title, colour in (('Unexplored', UNKNOWN), ('Free floor', FREE), ('Obstacle', SOLID), ('Live scan', LIVE), ('Item', LOOSE), ('Furniture', FIXED)):
             lx -= self.fonts['tiny'].measure(title)
             texts.append((lx, ch - 18, title, 'tiny', SOFT))
             pic.box(lx - 15, ch - 23, lx - 5, ch - 13, 2.5, fill=colour, edge=(90, 100, 118), width=1)
             lx -= 30
+
+        word, ink = STATUS[data['status']]
+        if data.get('problem'):
+            word, ink = 'SLAM HAS STOPPED', BAD
+        wide = self.fonts['caps'].measure(word) + 34
+        pic.box(12, 12, 12 + wide, 36, 6, fill=PILL, alpha=0.95, edge=rgb(ink), width=1.2)
+        pic.circle(24, 24, 3.5, fill=rgb(ink))
+        texts.append((34, 24, word, 'caps', ink))
+        if self.show_truth:
+            ly_ = 50
+            for title, colour in (('true path', TRUE), ('odometry without SLAM', ODOMETRY)):
+                pic.line([(14, ly_), (34, ly_)], colour, 2)
+                texts.append((40, ly_, title, 'tiny', SOFT))
+                ly_ += 18
 
         tip = None
         for o in objects:
@@ -276,6 +334,19 @@ class MapView(tk.Frame):
         self.stats['objects'].configure(text=str(len(objects)))
         self.stats['area'].configure(text=f"{data['area']:.0f} m²")
         self.stats['travel'].configure(text=f"{data['travel']:.1f} m")
+        errors = data.get('errors')
+        if errors:
+            off = errors['position']
+            self.stats['position'].configure(text=f'{off * 100:.1f} cm' if off < 1 else f'{off:.1f} m', fg=GOOD if off < 0.05 else AMBER if off < 0.2 else BAD)
+            self.stats['heading'].configure(text=f"{math.degrees(errors['heading']):.1f}°")
+            alone = errors['odometry']
+            self.stats['odometry'].configure(text=f'{alone * 100:.0f} cm' if alone < 1 else f'{alone:.1f} m')
+        else:
+            for key in ('position', 'heading', 'odometry'):
+                self.stats[key].configure(text='–', fg=TEXT)
+        self.stats['keyframes'].configure(text=str(len(data['keyframes'])))
+        self.stats['loops'].configure(text=str(len(data['loops'])))
+        self.stats['share'].configure(text=f"{data['share'] * 100:.0f}%")
         groups = [(title, tag, sorted([o for o in objects if o['movable'] == loose], key=lambda o: o['distance']))
                   for title, tag, loose in (('FURNITURE AND FIXTURES', 'fixed', False), ('ITEMS', 'loose', True))]
         listed = [(tag, o['key'], o['name'], f"{o['x']:+.1f}, {o['y']:+.1f}", f"{o['distance']:.1f} m") for _, tag, g in groups for o in g]

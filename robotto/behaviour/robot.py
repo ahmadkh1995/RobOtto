@@ -45,6 +45,11 @@ class Robot(Walking, Flying, Hands):
             d.mocap_pos[thing.mocap], d.mocap_quat[thing.mocap] = P + F @ offset, q
         mujoco.mj_forward(m, d)
 
+    def pose_after_move(self):
+        """bring the body to the new place in st"""
+        apply()
+        self.pose()
+
     def feel(self, dt):
         """notice from the fingertip sensors that something has slipped out of a hand"""
         for thing, (held, _, _) in list(self.carried.items()):
