@@ -6,6 +6,7 @@ import mujoco.viewer
 
 from .behaviour.robot import Robot
 from .config import CW, CH, STAND_Z
+from .joystick import Joystick
 from .motion.flight import draw_discs
 from .perception.camera import camera_capture, depth_picture
 from .perception.lidar import lidar_panel
@@ -22,6 +23,7 @@ def main():
     depth.enable_depth_rendering()
     senses = Senses(robot, slam, colour, depth)
     robot.look_around = slam.names
+    joystick = Joystick()                               # off until switched on in the control centre
     with mujoco.viewer.launch_passive(m, d, show_left_ui=False, show_right_ui=False) as v:
         v.cam.lookat[:] = (0.2, -0.3, 0.5)
         v.cam.distance, v.cam.azimuth, v.cam.elevation = 4.0, 60, -30
@@ -47,6 +49,10 @@ def main():
                     said = heard.get()
                     link.said('you', said)
                     robot.command(said)
+                if link.joystick_clicks % 2:
+                    joystick.toggle(robot)
+                link.joystick_clicks = 0
+                joystick.update(robot)
                 if link.move_robot:
                     link.move_robot = False
                     slam.move_robot(robot)
@@ -73,9 +79,11 @@ def main():
                     state['pictures'] = dict(camera=rgb, depth=depth_picture(z), segment=slam.picture(rgb),
                                              lidar=sweep[1:335, 1:-1], range=sweep[345:-1, 1:-1])
                     state['map'] = slam.map()
+                    state['joystick'] = joystick.status()
                     link.show(state)
             v.sync()
             time.sleep(max(0, 1 / 60 - (time.time() - now)))
+    joystick.rumble(0.0)
     link.close()
     voice.close()
     slam.close()

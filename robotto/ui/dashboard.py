@@ -12,6 +12,7 @@ import numpy as np
 
 from . import theme
 from .theme import BG, PANEL, RAISED, LINE, TEXT, SOFT, DIM, ACCENT, GOOD, AMBER, BAD, FONTS, Panel, button, rgb, px
+from .joypanel import JoystickRow
 from .mapview import MapView
 from .mic import Mic
 from .raster import Picture as Raster
@@ -284,6 +285,8 @@ class Dashboard:
         button(grid, 'Help', lambda: self.send('help'), font='small', pady=4).grid(row=last, column=0, sticky='ew', padx=3, pady=3)
         button(grid, '■  STOP', lambda: self.send('stop'), '#3a161a', '#ffb4b4', '#5a2027', '#a8434a', 'strong', 3).grid(
             row=last, column=1, sticky='ew', padx=3, pady=3)
+        self.joystick = JoystickRow(quick.body, lambda: self.outbox.put(('joystick', None)))
+        self.joystick.pack(fill='x')
         self.entry.focus_set()
 
     # ---------------------------------------------------------------- talking to the simulation
@@ -315,6 +318,7 @@ class Dashboard:
         seconds = int(time.time() - self.started)
         self.chip('time', f'{seconds // 60:02d}:{seconds % 60:02d}', DIM)
         self.map_data = s['map']
+        self.joystick.show(s['joystick'])
         if self.tab == 'map':
             self.map.show(self.map_data)
             return

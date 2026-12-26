@@ -11,7 +11,7 @@ from .dashboard import run
 DOING = dict(pick='Picking up', put_back='Putting back', put_down='Putting down', put_on='Putting on', bring='Bringing', goto='Going to',
              go='Moving', wander='Walking around', turn='Turning', takeoff='Taking off', land='Landing', height='Changing height',
              come='Coming to you', look='Looking', where='Looking for', see='Looking around', holding='Checking my hands', grip='Changing my grip',
-             stand_up='Standing up')
+             stand_up='Standing up', drive='Following the joystick', pick_ahead='Picking up what is in front')
 
 
 def describe(action, info):
@@ -34,6 +34,7 @@ class Link:
         self.reset_map, self.move_robot = False, False
         self.meter = None
         self.mute_clicks = 0
+        self.joystick_clicks = 0
 
     def alive(self):
         return self.process.is_alive()
@@ -50,6 +51,8 @@ class Link:
                 out.append(value)
             elif kind == 'mute':
                 self.mute_clicks += 1
+            elif kind == 'joystick':
+                self.joystick_clicks += 1
             elif kind == 'reset_map':
                 self.reset_map = True
             elif kind == 'move_robot':

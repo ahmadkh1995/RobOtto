@@ -2,7 +2,7 @@
 
 > Built on 25 and 26 December 2026. The Git history was reorganised by feature afterwards.
 
-**RobOtto** (say "Otto") is a walking and flying robot with two octopus-style arms. It is designed in Autodesk Fusion and driven by voice in a MuJoCo living room.
+**RobOtto** (say "Otto") is a walking and flying robot with two octopus-style arms. It is designed in Autodesk Fusion and driven by voice, text or an Xbox controller in a MuJoCo living room.
 
 <p><img src="docs/images/control_centre.png" alt="The control centre window with camera, recognition, depth, LiDAR and touch panels, the conversation and command buttons"></p>
 
@@ -15,6 +15,7 @@ Its **Map** tab shows the map the robot builds for itself (**SLAM**): walls, fur
 ## What it can do
 
 - **Listen and answer:** "walk to the table and pick up the banana", "fly to the sofa", "what do you see", "stop".
+- **Be steered by an Xbox controller**, on foot and in the air: switch on "Joystick control" in the control centre. [Sticks and buttons](docs/commands.md#xbox-controller).
 - **Walk** around furniture on two legs, **unfold** four propeller arms, **fly** and **land**, all under physics with its own balance control. Shove it and it steps to catch itself.
 - **Handle objects** with two bendable arms and three-finger hands, also while flying.
 - **Sense** with a head depth camera, a 3D LiDAR, an inertial sensor and a neural network that names what it sees.
@@ -64,6 +65,31 @@ The body has mass and motors with limited torque. It walks because a balance con
 </p>
 
 The full model is in [`cad/robotto.f3d`](cad/robotto.f3d).
+
+## Drive it with an Xbox controller
+
+<table>
+<tr>
+<td width="42%" valign="top"><img src="docs/images/joystick_panel.png" alt="The quick commands panel with the joystick switch on and its button guide"></td>
+<td valign="top">
+
+Pair the controller with your computer over Bluetooth (or plug it in), start RobOtto and switch on **Joystick control** under the quick commands, or press the controller's **Menu** button. Windows only; nothing extra to install.
+
+| Control | What it does |
+|---|---|
+| Left stick | walk or fly: ahead, back, sideways |
+| Right stick | turn |
+| **Y** | take off / land |
+| **RT / LT** | fly higher / lower |
+| **A** / **X** | pick up the thing in front / put it down |
+| **B** | stop |
+| **LB** (hold) | move slowly |
+
+Moving a stick takes over from a spoken command. On foot it will not walk into what is on its map, and the controller buzzes instead. [All buttons](docs/commands.md#xbox-controller).
+
+</td>
+</tr>
+</table>
 
 ## How it moves
 
@@ -117,10 +143,11 @@ RobOtto/
 ├── requirements.txt
 ├── robotto/                 the Python package  (python -m robotto)
 │   ├── app.py              main loop: MuJoCo window and control centre
+│   ├── joystick.py         reading the Xbox controller
 │   ├── config.py           paths and tuning numbers
 │   ├── maths.py            geometry helpers
 │   ├── simulation.py       MuJoCo model and robot state
-│   ├── behaviour/          what each command does: walking, flying, hands
+│   ├── behaviour/          what each command does: walking, flying, hands, joystick driving
 │   ├── motion/             reference movements: walking, flight, octopus arms
 │   ├── physics/            balance, walking and flight of the body; hands and objects
 │   ├── perception/         camera, LiDAR
@@ -131,7 +158,7 @@ RobOtto/
 ├── assets/                 scene.xml, arm description, meshes, recognition network
 ├── tools/                  train the network, measure SLAM
 ├── cad/                    Autodesk Fusion model
-├── tests/                  parser, behaviour, physics and SLAM tests
+├── tests/                  parser, behaviour, physics, SLAM and joystick tests
 └── docs/                   commands, physics, SLAM and images
 ```
 

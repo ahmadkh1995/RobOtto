@@ -44,3 +44,26 @@ Two commands in one:  "walk to the table and pick up the banana"
 Things it can lift:   banana apple orange cup bottle phone book bowl laptop
                       ball shoe vase clock bag pillow
 ```
+
+## Xbox controller
+
+Pair the controller with the computer over Bluetooth (or plug it in), then switch on **Joystick control** under the
+quick commands, or press the controller's Menu button. It works on Windows.
+
+| Control | On foot | In the air |
+|---|---|---|
+| Left stick | walk ahead, back and sideways | fly ahead, back and sideways |
+| Right stick (left / right) | turn | turn |
+| RT / LT | | higher / lower |
+| Y | take off | land |
+| A | pick up the thing in front | land, then pick it up |
+| X | put down | put down |
+| B | stop | stop |
+| LB (hold) | slowly | slowly |
+| D-pad left / right / up | turn the head / look ahead | turn the head / look ahead |
+| D-pad down | "what do you see" | "what do you see" |
+| View | stand up after a fall | |
+| Menu | joystick control on / off | joystick control on / off |
+
+Moving a stick takes over from a spoken or typed command (taking off, landing and standing up are finished first).
+On foot it will not walk into what is on its map; the controller buzzes instead.
