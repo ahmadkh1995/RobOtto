@@ -58,6 +58,11 @@ The body has mass and motors with limited torque. It walks because a balance con
 </tr>
 </table>
 
+<p align="center">
+<a href="docs/images/cad_drawing.png"><img src="docs/images/cad_drawing.png" width="100%" alt="CAD drawing of the whole robot with its components labelled"></a>
+<br><sub>General arrangement: all components in place on the robot, casings drawn see-through. Click to enlarge.</sub>
+</p>
+
 The full model is in [`cad/robotto.f3d`](cad/robotto.f3d).
 
 ## How it moves
@@ -117,7 +122,7 @@ robotto/
 │   ├── simulation.py       MuJoCo model and robot state
 │   ├── behaviour/          what each command does: walking, flying, hands
 │   ├── motion/             reference movements: walking, flight, octopus arms
-│   ├── physics/            balance, walking and flight of the body; hands and banana
+│   ├── physics/            balance, walking and flight of the body; hands and objects
 │   ├── perception/         camera, LiDAR
 │   ├── slam/               sensors, localisation, mapping, object recognition
 │   ├── world/              objects in the room and path finding
@@ -137,30 +142,30 @@ pip install pytest
 pytest
 ```
 
-The tests run without a window: they check the command parser, a full pick, fly, land and put-down sequence, that a weak grip drops the banana, that the robot walks to its target, takes a shove, flies and lands on its motors and can fall, and that SLAM tracks the robot and finds it again after it has been moved.
+The tests run without a window: they check the command parser, a full pick, fly, land and put-down sequence, that a weak grip drops the banana, that a bottle and a bowl stay in the hands while walking, that the robot walks to its target, takes a shove, flies and lands on its motors and can fall, and that SLAM tracks the robot and finds it again after it has been moved.
 
 ## What is simulated, and what is not
 
-**Real forces.** Two further MuJoCo models run forward in time: one for the robot's body (above), one for the hands and the banana:
+**Real forces.** Two further MuJoCo models run forward in time: one for the robot's body (above), one for the hands and the things they pick up:
 
-- The banana has mass (0.15 kg) and friction, and gravity acts on it.
-- Each finger joint is driven by a motor with limited torque.
-- A touch sensor on each fingertip tells the robot whether it holds the banana.
-- A weak or bad grip drops it. Say "grip weakly" while the robot holds it, and watch.
+- Every object the robot can pick up (15 kinds) has its own mass and friction, and gravity acts on it.
+- Each finger joint is driven by a motor with limited torque, and only the grip holds a thing: it can slip, fall or knock into furniture.
+- The robot notices from the finger contacts whether it still holds it.
+- A weak or bad grip drops it. Say "grip weakly" while the robot holds something, and watch.
+- The body feels the weight and inertia of its arms and of what they carry.
 
 **Animated only (everything else).**
 
-- The octopus arms move as computed; the body only feels their weight.
+- The octopus arms move as computed.
 - The balance and flight controllers read the body's true position and speed.
-- The other objects are attached to the hand; they have no weight and cannot slip.
-- The banana collides with the room and the fingers, but not with the arms or the body.
+- The things collide with the room, each other and the fingers, but not with the arms or the body.
 - Walking to things and picking them up use the simulator's positions, not the robot's own map.
 
 **Estimated, not given (the map).** The robot's position on the map and the objects on it come from noisy simulated sensors. The network that names objects was trained on pictures of this simulated room only.
 
 ## Roadmap
 
-1. Give the other objects the same physics as the banana.
-2. A proper two-hand grip on the edges of the book, so that fingers do not pass into it; check the bowl, laptop and other objects too.
-3. Collisions between the banana and the robot's arms and body.
-4. Learn the grip with deep reinforcement learning.
+1. A proper two-hand grip on the edges of the book, so that fingers do not pass into it; check the bowl, laptop and other objects too.
+2. Collisions between the objects and the robot's arms and body.
+3. Learn the grip with deep reinforcement learning.
+4. Walk to things and pick them up using the robot's own map. Both still use the simulator's positions, which needs to be fixed.
