@@ -19,9 +19,9 @@ SMALLEST = dict(chair=0.22, sofa=0.5, table=0.25, shelf=0.25, tv=0.25, cabinet=0
 CELL = 0.1
 
 
-def clusters(points):
+def clusters(points, size=CELL):
     """splits a cloud into pieces that hang together: a list of index arrays"""
-    cell = np.floor(points / CELL).astype(int)
+    cell = np.floor(points / size).astype(int)
     boxes = {}
     for i, c in enumerate(map(tuple, cell.tolist())):
         boxes.setdefault(c, []).append(i)
@@ -68,6 +68,7 @@ class Landmarks:
         body = local @ camera['rotation'].T + camera['position']
         world = (body @ ry(camera['pitch']).T) @ rz(pose[3]).T + pose[:3]
         sightings, classes = [], labels[v, u]
+        colours = camera['rgb'][v * 2, u * 2].astype(float)
         for c in np.unique(classes):
             use = np.nonzero(classes == c)[0]
             if len(use) < 8:
@@ -79,7 +80,8 @@ class Landmarks:
                 lo, hi = np.percentile(pts, [3, 97], axis=0)
                 if (lo + hi)[2] / 2 > 2.0 or hi[2] < -0.05:
                     continue
-                sightings.append(dict(name=CLASSES[c], lo=lo, hi=hi, weight=len(part) / max(float(np.median(zs)), 0.5) ** 2))
+                sightings.append(dict(name=CLASSES[c], lo=lo, hi=hi, weight=len(part) / max(float(np.median(zs)), 0.5) ** 2,
+                                      colour=colours[use[part]].mean(axis=0)))
         self.seen_now = [s['name'] for s in sorted(sightings, key=lambda s: -s['weight'])]
         matched = set()
         k = len(keyframes) - 1
@@ -101,7 +103,7 @@ class Landmarks:
                 best, gap_best = item, gap
         if best is None:
             self.count += 1
-            item = dict(key=self.count, name=name, half=half, weight=s['weight'], hits=1, misses=0)
+            item = dict(key=self.count, name=name, half=half, weight=s['weight'], hits=1, misses=0, colour=s['colour'])
             self.anchor(item, centre, keyframes, k)
             self.items.append(item)
             matched.add(item['key'])
@@ -117,7 +119,8 @@ class Landmarks:
             share = s['weight'] / (min(best['weight'], 12 * s['weight']) + s['weight'])
             centre = old + share * (centre - old)
             half = best['half'] + share * (half - best['half'])
-        best.update(half=half, weight=best['weight'] + s['weight'], misses=max(best['misses'] - 2, 0))
+        best.update(half=half, weight=best['weight'] + s['weight'], misses=max(best['misses'] - 2, 0),
+                    colour=0.8 * best['colour'] + 0.2 * s['colour'])
         if best['key'] not in matched:
             best['hits'] += 1
             matched.add(best['key'])
@@ -144,6 +147,10 @@ class Landmarks:
             item['misses'] += 1
             if item['misses'] > 5 and item['misses'] > 0.6 * item['hits']:
                 self.items.remove(item)
+
+    def remove(self, key):
+        """the robot has taken it away itself"""
+        self.items = [item for item in self.items if item['key'] != key]
 
     def tidy(self, keyframes):
         """two records of one thing become one; a weak second name for the same spot is dropped"""
@@ -183,5 +190,6 @@ class Landmarks:
                 continue
             out.append(dict(key=item['key'], name=item['name'], x=float(p[0]), y=float(p[1]), z=float(p[2]),
                             w=float(2 * item['half'][0]), h=float(2 * item['half'][1]), movable=item['name'] not in FURNITURE,
-                            distance=float(np.linalg.norm(p[:2] - pose[:2]))))
+                            distance=float(np.linalg.norm(p[:2] - pose[:2])),
+                            colour=tuple(float(c) for c in item['colour'])))
         return out

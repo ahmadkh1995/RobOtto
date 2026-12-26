@@ -15,7 +15,7 @@ qadr = lambda name: m.joint(name).qposadr[0]
 
 PROPS = [(qadr(f'prop{k}{t}'), (1 if (k % 2 == 0) == (t == 'u') else -1)) for k in (1, 2, 3, 4) for t in 'ul']
 
-st = dict(xy=np.array([0.0, -1.5]), z=STAND_Z, heading=np.pi / 2, pitch=0.0, arms=0.0, spin=0.0, angle=0.0, neck=0.0, phase='waiting')
+st = dict(xy=np.array([0.0, -1.5]), z=STAND_Z, heading=np.pi / 2, pitch=0.0, arms=0.0, spin=0.0, angle=0.0, neck=0.0, nod=0.0, phase='waiting')
 
 
 TORSO = m.body('torso').id
@@ -47,7 +47,7 @@ def apply():
     for adr, way in PROPS:
         d.qpos[adr] = way * st['angle']
     d.qpos[qadr('neck_yaw')] = st['neck']
-    d.qpos[qadr('neck_pitch')] = HEAD_DOWN
+    d.qpos[qadr('neck_pitch')] = HEAD_DOWN + st['nod']
     mujoco.mj_forward(m, d)
 
 

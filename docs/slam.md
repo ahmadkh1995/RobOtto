@@ -57,4 +57,6 @@ python tools/evaluate_slam.py --objects     # objects on the map against the tru
 - The room is static apart from what the robot itself moves. People walking about have not been tried.
 - The sensors' positions on the robot are known exactly, and so is the height of its body when it stands.
 - Put somewhere it has never seen, it stays lost until it gets back to a part it knows.
-- Walking to things and picking them up still use the simulator's positions, not this map.
+- Walking to things and picking them up use this map. To pick something up, the camera measures it again up close and
+  fits its known shape to the points (`perception/fit.py`), so the robot knows the shapes of things beforehand, not where
+  they are. Putting something down still asks the simulator about the surface.

@@ -6,8 +6,8 @@ SLAM. (Like sensors.py, this file touches the simulator; the rest of the package
 import numpy as np
 
 from ..simulation import st
-from ..world.navigation import free
-from .geometry import wrap
+from ..world.navigation import cells, free
+from .geometry import wrap, rz
 from .sensors import Sensors
 from .worker import Client
 
@@ -21,15 +21,15 @@ def true_pose():
 
 
 class Feed:
-    def __init__(self, standing):
-        self.client = Client(standing)
+    def __init__(self, standing, client=None):
+        self.client = client or Client(standing)
         self.standing = standing
         self.sensors = Sensors(true_pose(), standing)
         self.start()
 
     def start(self):
         self.truths, self.true_trail, self.errors = {}, [], None
-        self.was_lost, self.latest = False, None
+        self.was_lost, self.latest, self.anchor = False, None, None
 
     def reset(self, robot):
         """a new, empty map that begins where the robot is now"""
@@ -38,6 +38,8 @@ class Feed:
             return
         self.sensors = Sensors(true_pose(), self.standing)
         self.client.reset()
+        robot.came_from.clear()                 # places on the old map
+        robot.left_at.clear()
         self.start()
 
     def tick(self, dt, hits):
@@ -60,6 +62,7 @@ class Feed:
         truth = self.truths.get(data['t'])
         if truth is not None:
             x, y, yaw = data['robot']
+            self.anchor = ((x, y, yaw), (float(truth[0]), float(truth[1]), float(truth[3])))
             self.errors = dict(position=float(np.hypot(x - truth[0], y - truth[1])), heading=float(abs(wrap(yaw - truth[3]))),
                                odometry=float(np.hypot(data['reckoned'][0] - truth[0], data['reckoned'][1] - truth[1])),
                                true=(float(truth[0]), float(truth[1]), float(truth[3])))
@@ -71,6 +74,22 @@ class Feed:
         elif data['status'] == 'tracking' and self.was_lost:
             self.was_lost = False
             robot.tell('I know where I am again.')
+
+    # A point of the map is used relative to the robot: "so far ahead and so far to the left of where I
+    # believe I am". The simulator moves the body in the room's coordinates, so that offset is laid off from
+    # where the body really is. Whatever is wrong in the estimate is then wrong in the movement too.
+    def to_room(self, points):
+        """map coordinates (n x 2) -> the room, through the robot's own estimate"""
+        (x, y, yaw), (tx, ty, tyaw) = self.anchor
+        rel = (np.atleast_2d(points) - (x, y)) @ rz(yaw)[:2, :2]
+        true = rel @ rz(tyaw)[:2, :2].T + (tx, ty)
+        return true @ rz(self.sensors.turn)[:2, :2] + self.sensors.origin[:2]
+
+    def to_map(self, points):
+        (x, y, yaw), (tx, ty, tyaw) = self.anchor
+        true = (np.atleast_2d(points) - self.sensors.origin[:2]) @ rz(self.sensors.turn)[:2, :2].T
+        rel = (true - (tx, ty)) @ rz(tyaw)[:2, :2]
+        return rel @ rz(yaw)[:2, :2].T + (x, y)
 
     def map(self):
         """what the Map tab draws"""
@@ -103,12 +122,11 @@ class Feed:
             robot.tell('I can only be moved while I stand still with empty hands.')
             return
         rng = np.random.default_rng()
-        for _ in range(500):
-            spot = rng.uniform((-2.9, -2.3), (2.9, 2.3))
-            if free(spot, 0.4) and 1.0 < np.linalg.norm(spot - st['xy']) < 3.5:
-                break
-        else:
+        spots = [p for p in cells() if free(p, 0.5) and 1.0 < np.linalg.norm(p - st['xy']) < 3.5]
+        if not spots:
+            robot.tell('I have to see more of the room first.')
             return
+        spot = spots[rng.integers(len(spots))]
         st.update(xy=spot, heading=float(rng.uniform(-np.pi, np.pi)))
         robot.pose_after_move()
         self.sensors.carried_off(true_pose())

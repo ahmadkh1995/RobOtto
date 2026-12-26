@@ -59,6 +59,8 @@ def run(inbox, outbox, standing):
                     return
                 if kind == 'reset':
                     core, epoch = Core(standing, detector), value[0]
+                elif kind == 'forget':
+                    core.slam.forget(value[0])
                 elif kind == 'packet':
                     if waiting > BACKLOG:
                         core.slam.skip(value[0])
@@ -96,6 +98,9 @@ class Client:
     def send(self, packet):
         self.inbox.put(('packet', packet))
 
+    def forget(self, key):
+        self.inbox.put(('forget', key))
+
     def look(self, camera):
         self.inbox.put(('camera', camera))
 
@@ -123,3 +128,41 @@ class Client:
             self.process.join(2)
             if self.process.is_alive():
                 self.process.terminate()
+
+
+class Local:
+    """the same work done at once, in this process: for runs without a window, where simulated time waits"""
+    def __init__(self, standing):
+        try:
+            self.detector, self.problem = Detector(), None
+        except Exception as error:
+            self.detector, self.problem = None, str(error)
+        self.standing = standing
+        self.process = self
+        self.reset()
+
+    def reset(self):
+        self.core = Core(self.standing, self.detector)
+        self.map, self.picture, self.seen, self.new = None, None, [], False
+
+    def send(self, packet):
+        self.core.slam.process(packet)
+        self.map, self.new = self.core.slam.snapshot(), True
+
+    def look(self, camera):
+        found = self.core.look(camera)
+        if found:
+            self.picture, self.seen = found
+
+    def forget(self, key):
+        self.core.slam.forget(key)
+
+    def poll(self):
+        new, self.new = self.new, False
+        return new
+
+    def is_alive(self):
+        return True
+
+    def close(self):
+        pass

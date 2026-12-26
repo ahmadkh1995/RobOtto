@@ -10,8 +10,7 @@ from ..physics.dynamics import Dynamics
 from ..physics.world import PhysicsWorld
 from ..simulation import m, d, st, apply, body_name
 from ..voice import commands
-from ..world.navigation import rebuild_map
-from ..world.objects import find, THINGS
+from ..world.objects import THINGS
 from .flying import Flying
 from .hands import Hands
 from .walking import Walking
@@ -19,7 +18,10 @@ from .walking import Walking
 
 class Robot(Walking, Flying, Hands):
     def __init__(self):
-        st.update(xy=np.array([0.2, -1.55]), heading=np.pi / 2, z=STAND_Z, pitch=0.0, arms=0.0, spin=0.0, neck=0.0, phase='waiting')
+        st.update(xy=np.array([0.2, -1.55]), heading=np.pi / 2, z=STAND_Z, pitch=0.0, arms=0.0, spin=0.0, neck=0.0, nod=0.0, phase='waiting')
+        self.senses, self.own = None, None      # set by Senses: the robot's own map
+        self.came_from = {}                     # thing -> where on the map it was picked up
+        self.left_at = {}                       # name -> where on the map it was last put down
         self.actions, self.current, self.seg, self.t = [], None, None, 0.0
         self.carried = {}                       # thing -> (arms, offset, rotation)
         self.air, self.back_to, self.clicked, self.me = False, None, None, np.array([0.0, -2.0])
@@ -79,7 +81,7 @@ class Robot(Walking, Flying, Hands):
             self.tell('I am already standing.')
         else:
             self.fell, self.air = False, False
-            st.update(z=STAND_Z, arms=0.0, spin=0.0, neck=0.0)
+            st.update(z=STAND_Z, arms=0.0, spin=0.0, neck=0.0, nod=0.0)
             self.teleport()
             self.tell('I cannot get up by myself yet, so the simulation has set me back on my feet.')
         yield 0.5, lambda t: None
@@ -91,7 +93,7 @@ class Robot(Walking, Flying, Hands):
             if self.current and hasattr(self.current, 'close'):
                 self.current.close()
             self.current, self.seg = None, None
-            st.update(phase='fallen', neck=0.0)
+            st.update(phase='fallen', neck=0.0, nod=0.0)
             self.tell('I fell over. Say stand up.')
 
     def feel(self, dt):
@@ -103,7 +105,6 @@ class Robot(Walking, Flying, Hands):
                 del self.carried[thing], self.lost[thing]
                 for a in held:
                     a.radius = 0.04
-                rebuild_map(skip=self.carried)
                 self.tell(f'I dropped the {thing.name}.')
 
     def frame(self, held):
@@ -121,11 +122,12 @@ class Robot(Walking, Flying, Hands):
         self.log.append(text)
 
     def where(self, thing):
-        obj = find(thing)
-        if obj is None:
-            self.tell(f'I do not know the {thing}.')
+        yield self.watch()
+        item = self.own.find(thing, st['xy'])
+        if item is None:
+            self.tell(f'I have not seen the {thing} yet.')
             return
-        v = obj.pos[:2] - st['xy']
+        v = item['xy'] - st['xy']
         a = np.degrees(wrap(np.arctan2(v[1], v[0]) - st['heading']))
         side = 'in front of me' if abs(a) < 40 else 'behind me' if abs(a) > 140 else 'on my left' if a > 0 else 'on my right'
         self.tell(f'The {thing} is {np.linalg.norm(v):.1f} metres away, {side}.')
@@ -166,7 +168,7 @@ class Robot(Walking, Flying, Hands):
             if st['arms'] > 0:
                 u0 = st['arms']
                 yield 3.0 * u0, lambda t: st.update(arms=u0 * (1 - min(t / (3.0 * u0), 1)), phase='folding')
-            st.update(z=STAND_Z, pitch=0.0)
+            st.update(z=STAND_Z, pitch=0.0, nod=0.0)
             yield self.arrive()
         yield from self.carry_pose(self.air, 1.0)
         loose = [a for a in arms.values() if a not in self.busy_arms() and a.u > 0]
@@ -246,7 +248,7 @@ class Robot(Walking, Flying, Hands):
             if self.air:                            # keep the propellers turning
                 st['angle'] += SPIN * dt
         self.ref = dict(xy=st['xy'].copy(), z=st['z'], heading=st['heading'])
-        self.dynamics.step(dt, (st['xy'], st['z'], st['heading']), st['neck'], st['arms'], st['spin'], self.load())
+        self.dynamics.step(dt, (st['xy'], st['z'], st['heading']), st['neck'], st['arms'], st['spin'], self.load(), st['nod'])
         xy, z, heading, pitch = self.dynamics.pose()
         st.update(xy=xy, z=z, heading=heading, pitch=pitch)
         apply()

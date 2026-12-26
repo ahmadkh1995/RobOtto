@@ -21,19 +21,19 @@ def test_pick_fly_land_put(robot):
     assert held(robot) == []
 
 
-def test_banana_is_held_by_force_and_feels_it(robot):
-    do(robot, 'pick up the banana')
-    assert held(robot) == ['banana']
+def test_fruit_is_held_by_force_and_feels_it(robot):
+    do(robot, 'pick up the apple')
+    assert held(robot) == ['apple']
     assert any(f > 0.02 for side in ('left', 'right') for f in robot.physics.touches(side))
 
 
 def test_weak_grip_drops_the_banana(robot):
-    assert held(robot) == ['banana']
+    assert held(robot) == ['apple']
     said = do(robot, 'grip weakly')
     do(robot, 'walk forward')
     assert held(robot) == []
     assert 'weak' in said
-    thing = find('banana')
+    thing = find('apple')
     for _ in range(40):
         robot.step(1 / 20)
     assert thing.pos[2] < 0.55                 # it fell under gravity onto something below

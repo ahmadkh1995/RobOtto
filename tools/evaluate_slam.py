@@ -2,23 +2,25 @@
 the objects on the map with the truth, which SLAM itself never sees.
 
     python tools/evaluate_slam.py                walking, flying and being picked up and moved
-    python tools/evaluate_slam.py --objects      also the object recognition (needs rendering: MUJOCO_GL)
+    python tools/evaluate_slam.py --objects      also how good the objects on the map are
 """
 import os
 import sys
 import time
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import numpy as np
+if sys.platform.startswith('linux'):
+    os.environ.setdefault('MUJOCO_GL', 'egl')          # the camera pictures, drawn without a screen
 import mujoco
 
 from robotto.behaviour.robot import Robot
 from robotto.config import CW, CH, STAND_Z
-from robotto.perception.lidar import lidar_scan, scan
+from robotto.senses import Senses
 from robotto.simulation import m, d, st
-from robotto.slam.feed import true_pose
+from robotto.slam.feed import Feed, true_pose
 from robotto.slam.geometry import wrap, rz
 from robotto.slam.sensors import Sensors
-from robotto.slam.worker import Core
+from robotto.slam.worker import Local
 
 DT = 1 / 20
 TOUR = ['walk to the table', 'turn left', 'turn left', 'walk to the sofa', 'walk to the tv', 'turn right', 'walk to the shelf',
@@ -27,17 +29,23 @@ FLIGHT = ['walk to the table', 'fly to the sofa', 'fly to the tv', 'go left one 
 
 
 class Rig:
-    def __init__(self, seed, detector=None):
+    def __init__(self, seed):
         self.robot = Robot()
-        self.sensors = Sensors(true_pose(), STAND_Z, seed)
-        self.core = Core(STAND_Z, detector)
-        self.slam = self.core.slam
-        self.errors, self.times, self.since_look = [], [], 0.0
-        if detector:
-            from robotto.perception.camera import camera_capture
-            self.capture = camera_capture
-            self.colour, self.depth = mujoco.Renderer(m, CH, CW), mujoco.Renderer(m, CH, CW)
-            self.depth.enable_depth_rendering()
+        client = Local(STAND_Z)
+        feed = Feed(STAND_Z, client)
+        self.sensors = feed.sensors = Sensors(true_pose(), STAND_Z, seed)
+        self.slam = client.core.slam
+        self.errors, self.times = [], []
+        send = client.send
+        def timed(packet):
+            began = time.time()
+            send(packet)
+            self.times.append(time.time() - began)
+            self.errors.append((*self.error(), np.hypot(*(self.slam.dead[:2] - self.sensors.truth(true_pose())[:2]))))
+        client.send = timed
+        colour, depth = mujoco.Renderer(m, CH, CW), mujoco.Renderer(m, CH, CW)
+        depth.enable_depth_rendering()
+        self.senses = Senses(self.robot, feed, colour, depth)     # the robot walks by the map it makes
 
     def error(self):
         """(position in metres, heading in radians, height in metres)"""
@@ -46,18 +54,7 @@ class Rig:
 
     def step(self):
         self.robot.step(DT)
-        lidar_scan(DT)
-        packet = self.sensors.tick(DT, true_pose(), scan['new'])
-        scan['new'] = []
-        if packet:
-            began = time.time()
-            self.slam.process(packet)
-            self.times.append(time.time() - began)
-            self.errors.append((*self.error(), np.hypot(*(self.slam.dead[:2] - self.sensors.truth(true_pose())[:2]))))
-        self.since_look += DT
-        if self.core.detector and self.since_look > 0.3:
-            self.since_look = 0.0
-            self.core.look(self.sensors.camera(*self.capture(self.colour, self.depth), true_pose()))
+        self.senses.step(DT)
 
     def wait(self, seconds):
         for _ in range(int(seconds / DT)):
@@ -85,8 +82,8 @@ class Rig:
                 f'{len(self.slam.keys)} keyframes, {len(self.slam.loops)} loops | {np.mean(self.times) * 1000:.0f} ms per sweep')
 
 
-def drive(name, commands, seed, detector=None):
-    rig = Rig(seed, detector)
+def drive(name, commands, seed):
+    rig = Rig(seed)
     rig.wait(2)
     for command in commands:
         rig.do(command)
@@ -143,12 +140,8 @@ def objects(rig):
 
 
 if __name__ == '__main__':
-    detector = None
+    rig = drive('walking', TOUR, 1)
     if '--objects' in sys.argv:
-        from robotto.slam.detector import Detector
-        detector = Detector()
-    rig = drive('walking', TOUR, 1, detector)
-    if detector:
         objects(rig)
         import pickle
         pickle.dump((rig.slam.objects, rig.slam.keys, rig.slam.pose), open(os.environ.get('KEEP', os.devnull), 'wb'))

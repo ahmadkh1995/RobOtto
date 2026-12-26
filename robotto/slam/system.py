@@ -238,6 +238,9 @@ class Slam:
         if self.keys and self.status == 'tracking':
             self.objects.observe(labels, sure, camera, self.pose if pose is None else pose, self.keys)
 
+    def forget(self, key):
+        self.objects.remove(key)
+
     def snapshot(self):
         grid, x0, y0, area = self.grid.crop()
         trail = [compose(self.keys[k].pose, rel)[:2] for k, rel in self.trail[-1500:]]

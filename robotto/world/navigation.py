@@ -1,47 +1,79 @@
-"""Map of the floor, path finding and surfaces."""
+"""Where the robot can walk, path finding and surfaces.
+
+The obstacles here are the ones on the robot's own map (see ownmap.py), placed around it where it believes
+they are. Only `surface`, used when something is put down, still asks the simulator.
+"""
 import heapq
 import numpy as np
 import mujoco
 
 from .. import simulation
-from ..config import ROOM, STEP, WALK_MARGIN, PAD_MARGIN
+from ..config import STEP, WALK_MARGIN, PAD_MARGIN
 from ..maths import UP
 from ..simulation import m, d, ROBOT_GEOM
-from .objects import THINGS
 
 
-BLOCKS = []                                   # (centre, half size, top) of everything standing in the room
 GRID = set()                                  # floor cells the robot can walk on
+_blocks = dict(centre=np.zeros((0, 2)), half=np.zeros((0, 2)), tall=np.zeros(0, bool))
 
 
-def rebuild_map(skip=()):
-    """where the robot can stand, after things have been moved"""
-    BLOCKS[:] = []
-    for t in THINGS:
-        if t in skip:
-            continue
-        for g in t.geoms:
-            R = d.geom_xmat[g].reshape(3, 3)
-            c = d.geom_xpos[g] + R @ m.geom_aabb[g, :3]
-            h = np.abs(R) @ m.geom_aabb[g, 3:]
-            BLOCKS.append((c[:2].copy(), h[:2].copy(), c[2] + h[2]))
-    nx, ny = (ROOM / STEP).astype(int)
+def set_map(centre, half, top, cells, known, stood=()):
+    """the obstacles (boxes: centre, half size, height of the top), the floor cells seen to be empty, and the
+    places the robot has been"""
+    _blocks.update(centre=np.asarray(centre, float).reshape(-1, 2), half=np.asarray(half, float).reshape(-1, 2),
+                   tall=np.asarray(top, float).reshape(-1) > 0.4)
     GRID.clear()
-    GRID.update((i, j) for i in range(-nx, nx + 1) for j in range(-ny, ny + 1) if free(np.array([i, j]) * STEP, WALK_MARGIN))
+    for part in np.array_split(cells[known], max(len(cells) // 500, 1)):
+        if not len(part):
+            continue
+        p = part * STEP
+        ok = np.all(_distances(p) > _needed(WALK_MARGIN), axis=1)
+        GRID.update(map(tuple, part[ok].tolist()))
+    _keep_reachable(stood)
+
+
+def _keep_reachable(stood):
+    """drops floor that cannot be walked to from where the robot has been: from the air the LiDAR looks over
+    the walls and sees floor beyond them"""
+    todo = list({(int(round(x / STEP)), int(round(y / STEP))) for x, y in stood} & GRID)
+    if not todo:
+        return
+    reached = set(todo)
+    while todo:
+        i, j = todo.pop()
+        for n in ((i + 1, j), (i - 1, j), (i, j + 1), (i, j - 1), (i + 1, j + 1), (i - 1, j - 1), (i + 1, j - 1), (i - 1, j + 1)):
+            if n in GRID and n not in reached:
+                reached.add(n)
+                todo.append(n)
+    GRID.intersection_update(reached)
+
+
+def _distances(p):
+    """from each point to each obstacle"""
+    gap = np.abs(np.atleast_2d(p)[:, None, :] - _blocks['centre'][None]) - _blocks['half'][None]
+    return np.sqrt((np.maximum(gap, 0) ** 2).sum(2))
+
+
+def _needed(margin):
+    return np.where(_blocks['tall'], margin, min(margin, WALK_MARGIN))       # propellers can open over low things
 
 
 def free(p, margin):
-    if np.any(np.abs(p) > ROOM - margin):
-        return False
-    return all(np.linalg.norm(np.maximum(np.abs(p - c) - h, 0)) > (margin if top > 0.4 else min(margin, WALK_MARGIN))
-               for c, h, top in BLOCKS)
+    return bool(np.all(_distances(p) > _needed(margin)))
 
 
 def clear_line(a, b):
     return all(free(a + (b - a) * u, WALK_MARGIN - 0.03) for u in np.linspace(0, 1, int(np.linalg.norm(b - a) / 0.05) + 2))
 
 
+def mapped(p, within=0.25):
+    """whether p is next to floor that has been seen to be walkable: never step into what was never seen"""
+    return any(np.hypot(i * STEP - p[0], j * STEP - p[1]) <= within for i, j in GRID)
+
+
 def route(a, b):
+    if not GRID or not mapped(b, 0.5):
+        return None
     near = lambda p: min(GRID, key=lambda c: np.linalg.norm(np.array(c) * STEP - p))
     s, g = near(a), near(b)
     todo, best, came = [(0, s)], {s: 0}, {}
@@ -79,15 +111,19 @@ def route(a, b):
 
 
 def clearance(p):
-    c = np.array([b[0] for b in BLOCKS]); h = np.array([b[1] for b in BLOCKS])
-    return min(np.linalg.norm(np.maximum(np.abs(p - c) - h, 0), axis=1).min(), (ROOM - np.abs(p)).min())
+    d_ = _distances(p)
+    return float(d_.min()) if d_.size else 9.0
+
+
+def cells():
+    """the places of GRID, in metres"""
+    return [np.array(c) * STEP for c in sorted(GRID)]
 
 
 def random_pad(margin=PAD_MARGIN):
-    while True:
-        p = simulation.rng.uniform(-ROOM, ROOM)
-        if free(p, margin):
-            return p
+    """a random place on the known floor with this much room round it, or None"""
+    spots = [p for p in cells() if free(p, margin)]
+    return spots[simulation.rng.integers(len(spots))] if spots else None
 
 
 def surface(xy, ignore):
@@ -104,5 +140,3 @@ def surface(xy, ignore):
         start = start - (r + 0.002) * UP
     return 0.0, 0
 
-
-rebuild_map()

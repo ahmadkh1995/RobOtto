@@ -159,7 +159,8 @@ The tests run without a window: they check the command parser, a full pick, fly,
 - The octopus arms move as computed.
 - The balance and flight controllers read the body's true position and speed.
 - The things collide with the room, each other and the fingers, but not with the arms or the body.
-- Walking to things and picking them up use the simulator's positions, not the robot's own map.
+- Putting something down still asks the simulator where the surface is and what is already on it.
+- Walking and reaching move from where the body really is: plans come from the robot's own map and camera, but how well it keeps to them is not limited by sensors.
 
 **Estimated, not given (the map).** The robot's position on the map and the objects on it come from noisy simulated sensors. The network that names objects was trained on pictures of this simulated room only.
 
@@ -168,4 +169,4 @@ The tests run without a window: they check the command parser, a full pick, fly,
 1. A proper two-hand grip on the edges of the book, so that fingers do not pass into it; check the bowl, laptop and other objects too.
 2. Collisions between the objects and the robot's arms and body.
 3. Learn the grip with deep reinforcement learning.
-4. Walk to things and pick them up using the robot's own map. Both still use the simulator's positions, which needs to be fixed.
+4. Recognise things in more places (the banana on the sofa is missed) and grip the pillow reliably.

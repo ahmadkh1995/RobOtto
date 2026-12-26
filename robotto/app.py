@@ -8,7 +8,8 @@ from .behaviour.robot import Robot
 from .config import CW, CH, STAND_Z
 from .motion.flight import draw_discs
 from .perception.camera import camera_capture, depth_picture
-from .perception.lidar import lidar_scan, lidar_panel, scan
+from .perception.lidar import lidar_panel
+from .senses import Senses
 from .simulation import m, d
 from .slam.feed import Feed
 from .ui.link import Link
@@ -19,12 +20,13 @@ def main():
     robot, voice, link, slam = Robot(), Voice(), Link(), Feed(STAND_Z)
     colour, depth = (mujoco.Renderer(m, CH, CW) for _ in range(2))
     depth.enable_depth_rendering()
+    senses = Senses(robot, slam, colour, depth)
     robot.look_around = slam.names
     with mujoco.viewer.launch_passive(m, d, show_left_ui=False, show_right_ui=False) as v:
         v.cam.lookat[:] = (0.2, -0.3, 0.5)
         v.cam.distance, v.cam.azimuth, v.cam.elevation = 4.0, 60, -30
         look = np.array(v.cam.lookat)
-        last, frame, looked = time.time(), 0, 0.0
+        last, frame = time.time(), 0
         while v.is_running():
             now = time.time()
             dt = min(now - last, 0.05)
@@ -51,12 +53,9 @@ def main():
                 robot.step(dt)
                 look += (np.array([d.qpos[0], d.qpos[1], max(0.45, d.qpos[2] * 0.6)]) - look) * 0.03
                 v.cam.lookat[:] = look
-                lidar_scan(dt)
-                slam.tick(dt, scan['new'])
-                scan['new'] = []
+                senses.step(dt)
                 v.user_scn.ngeom = 0
                 draw_discs(v.user_scn)
-            slam.update(robot)
             while robot.log:
                 link.said('robot', robot.log.pop(0))
             voice.update(robot)
@@ -67,11 +66,8 @@ def main():
                 link.microphone(voice.meter())
             frame += 1
             if frame % 5 == 0:
-                rgb, z, position, rotation = camera_capture(colour, depth)
-                if now - looked > 0.3:                      # recognition about three times a second
-                    looked = now
-                    slam.look(rgb, z, position, rotation)
                 if link.alive():
+                    rgb, z, _, _ = camera_capture(colour, depth)
                     sweep = lidar_panel()
                     state = link.state(robot, 'MIC: MUTED' if voice.muted else voice.status, slam.position())
                     state['pictures'] = dict(camera=rgb, depth=depth_picture(z), segment=slam.picture(rgb),

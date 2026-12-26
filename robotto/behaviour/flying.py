@@ -1,11 +1,11 @@
 """Taking off, flying, changing height and landing."""
 import numpy as np
 
-from ..config import ROOM, STEP, PAD_MARGIN, SPIN, STAND_Z
+from ..config import ROOM, PAD_MARGIN, SPIN, STAND_Z
 from ..maths import smooth, wrap
 from ..motion.flight import arms_segment, spin_up, spin_down, vertical
 from ..simulation import st
-from ..world.navigation import GRID, route, free
+from ..world.navigation import route, free, cells
 
 
 class Flying:
@@ -13,13 +13,14 @@ class Flying:
         return free(p, PAD_MARGIN)
 
     def nearest_pad(self, p):
-        cells = sorted((np.array(c) * STEP for c in GRID), key=lambda c: np.linalg.norm(c - p))
-        return next((c for c in cells if self.pad(c)), None)
+        near = sorted(cells(), key=lambda c: np.linalg.norm(c - p))
+        return next((c for c in near if self.pad(c)), None)
 
     def takeoff(self):
         if self.air:
             return
         yield from self.step_back()
+        yield self.watch()
         if not self.pad(st['xy']):
             pad = self.nearest_pad(st['xy'])
             if pad is None or route(st['xy'], pad) is None:
@@ -66,10 +67,12 @@ class Flying:
     def land(self):
         if not self.air:
             return
+        yield self.watch()
         if not self.pad(st['xy']):
             pad = self.nearest_pad(st['xy'])
-            self.tell('Flying to a clear spot to land.')
-            yield from self.fly_to(pad)
+            if pad is not None:
+                self.tell('Flying to a clear spot to land.')
+                yield from self.fly_to(pad)
         yield self.arrive()
         yield vertical(st['z'], STAND_Z, 4.0, 'landing')
         yield self.arrive()                     # feet down and the weight on them
