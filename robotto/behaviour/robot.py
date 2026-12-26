@@ -11,12 +11,13 @@ from ..physics.world import PhysicsWorld
 from ..simulation import m, d, st, apply, body_name
 from ..voice import commands
 from ..world.objects import THINGS
+from .driving import Driving
 from .flying import Flying
 from .hands import Hands
 from .walking import Walking
 
 
-class Robot(Walking, Flying, Hands):
+class Robot(Walking, Flying, Hands, Driving):
     def __init__(self):
         st.update(xy=np.array([0.2, -1.55]), heading=np.pi / 2, z=STAND_Z, pitch=0.0, arms=0.0, spin=0.0, neck=0.0, nod=0.0, phase='waiting')
         self.senses, self.own = None, None      # set by Senses: the robot's own map
@@ -191,7 +192,7 @@ class Robot(Walking, Flying, Hands):
                 self.actions.clear()
                 if self.current and hasattr(self.current, 'close'):
                     self.current.close()
-                self.current, self.seg = self.settle(), None
+                self.current, self.seg, self.current_name = self.settle(), None, 'settle'
                 self.tell('Stopping.')
             elif action == 'name':
                 self.tell('My name is RobOtto. You can call me Otto.')
@@ -208,7 +209,7 @@ class Robot(Walking, Flying, Hands):
 
     current_name = ''
     def start(self, action, info):
-        table = dict(pick=self.pick, put_back=self.put_back, put_down=self.put_down, put_on=self.put_on, bring=self.bring, goto=self.goto,
+        table = dict(pick=self.pick, put_back=self.put_back, put_down=self.put_down, put_on=self.put_on, bring=self.bring, goto=self.goto, pick_ahead=self.pick_ahead,
                      go=self.go, wander=self.wander, turn=self.turn, takeoff=self.takeoff, land=self.land, height=self.change_height,
                      come=self.come, stand_up=self.stand_up, grip=self.grip, look=self.look, where=self.where, see=self.see, holding=self.holding)
         self.current_name, self.info = action, info

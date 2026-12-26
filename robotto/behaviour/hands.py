@@ -227,6 +227,23 @@ class Hands:
                 break
         return best if best and best.misfit < ENOUGH else None
 
+    def pick_ahead(self):
+        """the nearest thing in front of it that it can lift (the joystick's pick up button)"""
+        yield self.watch()
+        places = [(name, item['xy']) for name in GRIP for item in self.own.items(name)]
+        places += [(name, self.own.feed.to_room(xy)[0]) for name, (xy, _) in self.left_at.items()]     # also what it put down
+        near = []
+        for name, xy in places:
+            v = xy - st['xy']
+            if np.linalg.norm(v) < 2.0 and abs(wrap(np.arctan2(v[1], v[0]) - st['heading'])) < 1.0:
+                near.append((float(np.linalg.norm(v)), name))
+        held = {t.name for t in self.carried}
+        near = [n for n in near if n[1] not in held]
+        if not near:
+            self.tell('I do not see anything to pick up in front of me.')
+            return
+        yield from self.pick([min(near)[1]], 1)
+
     def pick(self, things, hands):
         if not things:
             if self.last_thing is None:

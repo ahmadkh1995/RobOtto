@@ -16,12 +16,12 @@ class OwnMap:
     def __init__(self, feed):
         self.feed, self.stamp = feed, None
 
-    def update(self):
-        """takes in the newest map"""
+    def update(self, floor=True):
+        """takes in the newest map. floor=False: only what is solid, quickly, for being steered by hand"""
         data = self.feed.latest
-        if data is None or self.feed.anchor is None or (data['t'], data['robot']) == self.stamp:
+        if data is None or self.feed.anchor is None or (floor and (data['t'], data['robot']) == self.stamp):
             return
-        self.stamp = (data['t'], data['robot'])
+        self.stamp = (data['t'], data['robot']) if floor else None
         grid, cell = data['grid'], data['cell']
         origin = np.array([data['x0'], data['y0']])
         grid = np.pad(grid, 8)
@@ -38,7 +38,7 @@ class OwnMap:
             for dx in (-1, 0, 1):
                 beside |= np.roll(np.roll(empty, dy, 0), dx, 1)
         edge = beside & ~empty & ~solid
-        r, c = np.nonzero(solid | edge)
+        r, c = np.nonzero(solid | edge if floor else solid)
         centres = self.feed.to_room(np.stack([x[c], y[r]], 1))
         halves = [(cell / 4, cell / 4)] * len(centres)          # the surface is somewhere inside the cell
         tops = [1.0] * len(centres)
@@ -49,6 +49,9 @@ class OwnMap:
                 spare = BLED if furniture else 0.0
                 halves.append((max(item['w'] / 2 - spare, 0.05), max(item['h'] / 2 - spare, 0.05)))
                 tops.append(1.0 if furniture else 0.2)
+        if not floor:
+            set_map(centres, halves, tops, np.zeros((0, 2), int), np.zeros(0, bool))
+            return
         # the places to walk to: a grid over the known floor, in the room's coordinates
         seen = self.feed.to_room(np.stack([x[empty.any(0)][[0, -1, 0, -1]], y[empty.any(1)][[0, 0, -1, -1]]], 1))
         lo, hi = np.floor(seen.min(0) / STEP).astype(int), np.ceil(seen.max(0) / STEP).astype(int)
