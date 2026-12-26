@@ -3,15 +3,14 @@
 It is built from the same scene file as the picture. The visible shapes are left out, so what remains is
 every link with its mass, the joints, the motors with their limits, the feet and other collision shapes,
 the walls and the furniture. The legs and the propeller motors get their commands from the balance and
-flight controllers. The octopus arms and whatever they hold are not jointed bodies here; their weight
-acts on the torso where they are.
+flight controllers. The octopus arms and whatever they hold are not jointed bodies here; together they
+are one mass, with its weight and inertia, fixed to the torso where they are.
 """
 import xml.etree.ElementTree as ET
 import numpy as np
 import mujoco
 
 from ..config import SCENE, PHYSICS_DT, HEAD_DOWN
-from ..maths import cross
 
 SIDES = ('left', 'right')
 LEG = ('hip_yaw', 'hip_roll', 'hip_pitch', 'knee', 'ankle_pitch', 'ankle_roll')
@@ -19,6 +18,9 @@ LEG_TORQUE = np.array([15.0, 20.0, 25.0, 30.0, 15.0, 12.0])      # what the leg 
 SOLE = np.array([-0.007, 0.0, -0.0315])                           # middle of the sole, from the ankle roll joint
 ROTORS = [f'rotor{k}_{t}' for k in (1, 2, 3, 4) for t in ('upper', 'lower')]
 GRAVITY = 9.81
+NO_LOAD = 1e-6                                                    # MuJoCo wants a moving body to have some mass
+LIFT_RATE = 3.0                                                   # how fast weight is taken over, kg/s
+LOAD_SIZE = 0.08                                                  # radius of gyration of the load about its middle
 
 
 def build_xml():
@@ -43,6 +45,9 @@ def build_xml():
         if a.get('joint', '').startswith(SIDES):
             actuators.remove(a)
     root.find('option').set('timestep', str(PHYSICS_DT))
+    torso = next(b for b in world.iter('body') if b.get('name') == 'torso')
+    load = ET.SubElement(torso, 'body', name='load')
+    ET.SubElement(load, 'inertial', pos='0 0 0', mass=str(NO_LOAD), diaginertia='1e-6 1e-6 1e-6')
     return ET.tostring(root).decode()
 
 
@@ -119,8 +124,9 @@ class Body:
         self.rotor_sites = [m.site(n).id for n in ROTORS]
         self.rotor_drag = np.array([m.actuator(n).gear[5] for n in ROTORS])   # turning moment per newton of thrust
         self.thrust_max = float(m.actuator(ROTORS[0]).ctrlrange[1])
-        self.robot_mass = float(m.body_subtreemass[self.torso])
-        self.extra_mass, self.extra_at = 0.0, np.zeros(3)   # arms and load: mass, and place in the torso's frame
+        self.load = m.body('load').id
+        self.robot_mass = float(m.body_subtreemass[self.torso]) - NO_LOAD
+        self.extra_mass = 0.0                               # arms and what they hold
         self.jac = np.zeros((3, m.nv)), np.zeros((3, m.nv))
         self.jac_com = np.zeros((3, m.nv))
         self.set_neck(0.0)
@@ -151,22 +157,13 @@ class Body:
         mujoco.mj_subtreeVel(m, d)
         R = self.rotation()
         omega = R @ d.qvel[3:6]
-        com, velocity = d.subtree_com[self.torso].copy(), d.subtree_linvel[self.torso].copy()
-        if self.extra_mass > 0:
-            p = self.position() + R @ self.extra_at
-            v = d.qvel[:3] + cross(omega, p - self.position())
-            w = self.extra_mass / self.mass
-            com += (p - com) * w
-            velocity += (v - velocity) * w
-        return com, velocity, omega
+        return d.subtree_com[self.torso].copy(), d.subtree_linvel[self.torso].copy(), omega
 
     # ---- what the controllers command ----------------------------------------------------------------
 
     def centre_of_mass(self):
         """of the robot and everything hanging on it"""
-        com = self.d.subtree_com[self.torso]
-        hanging = self.position() + self.rotation() @ self.extra_at
-        return com + (hanging - com) * (self.extra_mass / self.mass)
+        return self.d.subtree_com[self.torso]
 
     def set_leg_torques(self, side, torque):
         leg = self.legs[side]
@@ -183,24 +180,30 @@ class Body:
         for name, angle in angles.items():
             self.d.ctrl[self.actuator[name]] = angle
 
-    def set_load(self, masses):
-        """masses: (kg, position in the world) of everything that hangs on the torso without joints"""
+    def set_load(self, masses, dt=None):
+        """masses: (kg, position in the world) of everything that hangs on the torso without joints.
+        With dt, a change is taken over gradually, as weight is when something is lifted off its support."""
         total = sum(mass for mass, _ in masses)
-        self.extra_mass = total
+        before = self.m.body_mass[self.load]
+        gradual = dt is not None and before > NO_LOAD
         if total > 0:
             centre = sum(mass * np.asarray(p, float) for mass, p in masses) / total
-            self.extra_at = self.rotation().T @ (centre - self.position())
+            place = self.rotation().T @ (centre - self.position())
+            self.m.body_pos[self.load] += (place - self.m.body_pos[self.load]) * (min(dt / 0.15, 1.0) if gradual else 1.0)
+        if gradual:
+            total = before + float(np.clip(total - before, -LIFT_RATE * dt, LIFT_RATE * dt))
+        change = max(total, NO_LOAD) - before
+        self.m.body_mass[self.load] += change
+        self.m.body_inertia[self.load] = self.m.body_mass[self.load] * LOAD_SIZE ** 2
+        for body in (self.load, self.torso, 0):             # the sums MuJoCo keeps for the centre of mass
+            self.m.body_subtreemass[body] += change
+        self.extra_mass = total
 
     def advance(self):
-        """apply the weight of the load and let one time step pass (after observe and the commands)"""
+        """let one time step pass (after observe and the commands)"""
         d = self.d
         d.xfrc_applied[self.torso, :] = 0
-        if self.extra_mass > 0:
-            force = np.array([0, 0, -GRAVITY * self.extra_mass])
-            arm = self.position() + self.rotation() @ self.extra_at - d.xipos[self.torso]
-            d.xfrc_applied[self.torso, :3] = force
-            d.xfrc_applied[self.torso, 3:] = cross(arm, force)
-        d.xfrc_applied[self.torso, :3] += self.push_force
+        d.xfrc_applied[self.torso, :3] = self.push_force
         mujoco.mj_step2(self.m, d)
 
     push_force = np.zeros(3)

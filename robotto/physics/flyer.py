@@ -34,7 +34,7 @@ class Flyer:
             mujoco.mj_mulM(body.m, body.d, column, unit)
             block[:, i] = column[3:6]
         r = body.rotation().T @ (com - body.position())
-        return block - body.robot_mass * (r @ r * np.eye(3) - np.outer(r, r))
+        return block - body.mass * (r @ r * np.eye(3) - np.outer(r, r))
 
     def mix(self, com, force, moment):
         """motor thrusts that give 'force' along the robot's up axis and 'moment' about its centre"""

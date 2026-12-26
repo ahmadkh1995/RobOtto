@@ -68,15 +68,16 @@ class Walker:
 
     # ---- where the feet belong ------------------------------------------------------------------------
 
-    def nominal(self, side, xy, yaw):
+    def nominal(self, side, xy, yaw, offset=None):
         leg = self.body.legs[side]
-        return np.array([*(xy + turn(yaw) @ [self.lean, leg.sign * FOOT_APART]), yaw])
+        lean, aside = (self.lean, self.side) if offset is None else offset
+        return np.array([*(xy + turn(yaw) @ [lean, leg.sign * FOOT_APART + aside]), yaw])
 
     def reset(self, xy, heading):
         """stand at rest at a place"""
         body = self.body
         self.disturbed = 0.0
-        self.lean = -0.045                                          # the weight is behind the middle of the torso
+        self.lean, self.side = -0.045, 0.0                          # where the weight is, seen from the torso
         for side in SIDES:
             self.feet[side] = self.nominal(side, xy, heading)
         body.place(xy, STAND_Z, heading, feet=self.feet)
@@ -84,6 +85,7 @@ class Walker:
         self.lean = float((body.rotation().T @ (com - body.position()))[0])
         for side in SIDES:
             self.feet[side] = self.nominal(side, xy, heading)
+        self.under = {side: (self.lean, self.side) for side in SIDES}   # where the weight was when a foot was put down
         body.place(xy, STAND_Z, heading, feet=self.feet)
         self.stand(com[:2].copy())
         self.fallen, self.lift_off, self.steps_taken = False, 0.0, 0
@@ -103,6 +105,7 @@ class Walker:
             R = body.d.xmat[leg.foot].reshape(3, 3)
             p = body.d.xpos[leg.foot] + R @ SOLE
             self.feet[side] = np.array([p[0], p[1], np.arctan2(R[1, 0], R[0, 0])])
+            self.under[side] = (self.lean, self.side)
         com, _, _ = body.observe()
         self.stand(com[:2].copy())
         self.fallen, self.lift_off = False, 0.0
@@ -125,9 +128,11 @@ class Walker:
         return xy + velocity * t, yaw + rate * t
 
     def errors(self, goal):
+        """how far each foot is from where the pose asks for it (a shift of the weight alone is no reason to step:
+        the soles can push anywhere under themselves, and a real push is caught by the capture point)"""
         out = {}
         for side in SIDES:
-            want = self.nominal(side, goal[0], goal[1])
+            want = self.nominal(side, goal[0], goal[1], self.under[side])
             out[side] = (np.linalg.norm(want[:2] - self.feet[side][:2]), abs(wrap(want[2] - self.feet[side][2])))
         return out
 
@@ -222,8 +227,9 @@ class Walker:
                 body.set_leg_torques(leg.side, d.qfrc_bias[leg.vadr] - 1.0 * d.qvel[leg.vadr])
             return
         offset = R.T @ (com - body.position())
-        if self.step is None and self.settle is None:
-            self.lean += (float(offset[0]) - self.lean) * dt / 0.3
+        rest = self.step is None and self.settle is None            # the feet go under the weight, also a carried one
+        self.lean += (float(offset[0]) - self.lean) * dt / (0.3 if rest else 0.7)
+        self.side += (float(np.clip(offset[1], -0.05, 0.05)) - self.side) * dt / (0.3 if rest else 1.5)
         h = max(float(com[2]), 0.25)
         w = np.sqrt(GRAVITY / h)
         xi = com[:2] + v[:2] / w
@@ -339,10 +345,8 @@ class Walker:
         # what the floor has to supply: the force and moment on the torso's six free coordinates
         R = body.rotation()
         x = body.position()
-        weight = np.array([0, 0, -GRAVITY * body.extra_mass])
-        arm = R @ body.extra_at
-        force = needed[:3] - weight
-        moment = R @ (needed[3:6] - R.T @ cross(arm, weight))
+        force = needed[:3].copy()
+        moment = R @ needed[3:6]
         force[2] = max(force[2], 1.0)
         r = np.array([-(moment[1] + x[2] * force[0]), moment[0] - x[2] * force[1]]) / force[2]
         cop = x[:2] + r
@@ -414,6 +418,7 @@ class Walker:
         R = self.body.d.xmat[leg.foot].reshape(3, 3)
         p = self.body.d.xpos[leg.foot] + R @ SOLE
         self.feet[swing] = np.array([p[0], p[1], np.arctan2(R[1, 0], R[0, 0])])
+        self.under[swing] = (self.lean, self.side)
         self.steps_taken += 1
         zmp = self.feet[stance][:2].copy()
         if self.wants_step(goal) or self.disturbed > 0.3:

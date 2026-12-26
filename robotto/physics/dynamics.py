@@ -87,7 +87,7 @@ class Dynamics:
             velocity, rate = np.zeros(3), 0.0
         rate = float(np.clip(rate, -1.5, 1.5))
         body = self.body
-        body.set_load(load)
+        body.set_load(load, dt)
         body.set_neck(neck)
         body.set_propeller_arms(arm_angles(arms))
         if self.mode == 'ground' and not self.fallen and spin > 0.9 and z > STAND_Z + 0.002:
