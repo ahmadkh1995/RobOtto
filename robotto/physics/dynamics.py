@@ -42,6 +42,10 @@ class Dynamics:
     # ---- what the robot really does -----------------------------------------------------------------
 
     @property
+    def fallen(self):
+        return self.walker.fallen
+
+    @property
     def stepping(self):
         return self.mode != 'ground' or self.walker.walking
 
@@ -61,6 +65,57 @@ class Dynamics:
         """copy the body into the drawn model's state"""
         d.qpos[:7] = self.body.d.qpos[:7]
         d.qpos[self.to_qpos] = self.body.d.qpos[self.from_qpos]
+
+    def push(self, direction=None):
+        """a sudden shove from the side, to watch the balance work"""
+        if direction is None:
+            angle = np.random.uniform(0, 2 * np.pi)
+            direction = np.array([np.cos(angle), np.sin(angle)])
+        self.shove = [0.1, np.array([*direction, 0.0]) * SHOVE / 0.1]
+
+    # ---- time -----------------------------------------------------------------------------------------
+
+    def step(self, dt, reference, neck, arms, spin, load):
+        """reference: (xy, z, heading) asked for now. load: [(kg, place)] of what hangs on the torso."""
+        xy, z, heading = reference
+        goal = np.array([xy[0], xy[1], z], float)
+        before, facing = self.previous
+        self.previous = (goal.copy(), float(heading))
+        velocity = (goal - before) / max(dt, 1e-6)
+        rate = wrap(heading - facing) / max(dt, 1e-6)
+        if np.linalg.norm(velocity) > 2.0:              # the reference jumped; that is not a speed
+            velocity, rate = np.zeros(3), 0.0
+        rate = float(np.clip(rate, -1.5, 1.5))
+        body = self.body
+        body.set_load(load)
+        body.set_neck(neck)
+        body.set_propeller_arms(arm_angles(arms))
+        if self.mode == 'ground' and not self.fallen and spin > 0.9 and z > STAND_Z + 0.002:
+            self.lift_off()
+        steps = max(1, int(round(dt / PHYSICS_DT)))
+        for i in range(1, steps + 1):
+            x = i / steps
+            at = before + (goal - before) * x
+            yaw = facing + wrap(heading - facing) * x
+            if self.shove:
+                body.push_force = self.shove[1]
+                self.shove[0] -= PHYSICS_DT
+                if self.shove[0] <= 0:
+                    self.shove = None
+            else:
+                body.push_force = np.zeros(3)
+            if self.mode == 'ground':
+                self.walker.control(at[:2], yaw, velocity[:2], rate)
+            elif self.mode == 'air':
+                self.fly(at, yaw, velocity, rate)
+            else:                                        # just landed: the feet take the weight over
+                self.lift = max(self.lift - PHYSICS_DT / 0.6, 0.0)
+                self.walker.control(at[:2], yaw, velocity[:2], rate, lift=self.lift, hold=True)
+                self.flyer.hold_up(self.lift)
+                if self.lift <= 0:
+                    self.mode = 'ground'
+                    self.flyer.idle()
+            body.advance()
 
     def lift_off(self):
         body = self.body

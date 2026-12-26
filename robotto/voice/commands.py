@@ -10,7 +10,7 @@ OBJECTS = {'banana': 'bananas banner bonanza', 'apple': 'apples', 'orange': 'ora
 WORDS = {w: k for k, v in OBJECTS.items() for w in [k, *v.split()]}
 VERBS = dict(walk='walk walking walked wok', go='go goes', move='move', fly='fly flying flight flies', land='land landing', stop='stop halt freeze stopped',
              turn='turn rotate spin', pick='pick grab take get lift fetch hold pickup catch', put='put place drop set leave', bring='bring give hand',
-             look='look watch', come='come', help='help')
+             look='look watch', come='come', help='help', stand='stand', push='push shove')
 VERB = {w: k for k, v in VERBS.items() for w in v.split()}
 OTHER = ('forward forwards ahead straight back backward backwards left right up down higher lower around there here me home it them that this '
          'both two hand hands arm arms and then with to towards toward the a an on onto in into meter meters metre metres step steps degrees '
@@ -86,6 +86,10 @@ def parse(text):
         pointed = has('there', 'here') and not has('me')
         if 'stop' in verbs:
             result = [('stop', {})] + result; continue
+        if 'push' in verbs:
+            result.append(('push', {})); continue
+        if 'stand' in verbs or (has('get') and has('up') and not things):
+            result.append(('stand_up', {})); continue
         if has(*WEAK) or has(*STRONG):                     # "grip weakly", "pick up the banana firmly"
             result.append(('grip', dict(weak=has(*WEAK))))
             if not things or 'pick' not in verbs:

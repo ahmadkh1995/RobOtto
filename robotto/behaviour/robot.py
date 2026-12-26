@@ -2,13 +2,13 @@
 import numpy as np
 import mujoco
 
-from ..config import STAND_Z, SPIN, FINGER_STRENGTH, WEAK_STRENGTH
-from ..maths import smooth, wrap
+from ..config import STAND_Z, SPIN, FINGER_STRENGTH, WEAK_STRENGTH, WEIGHTS
+from ..maths import wrap
 from ..motion.arms import arms
 from ..motion.flight import spin_down, vertical
-from ..motion.legs import STAND
+from ..physics.dynamics import Dynamics
 from ..physics.world import PhysicsWorld, PHYSICAL
-from ..simulation import m, d, st, apply, LEGQ
+from ..simulation import m, d, st, apply, body_name
 from ..voice import commands
 from ..world.navigation import rebuild_map
 from ..world.objects import find, THINGS
@@ -19,15 +19,17 @@ from .walking import Walking
 
 class Robot(Walking, Flying, Hands):
     def __init__(self):
-        d.qpos[LEGQ] = STAND
-        st.update(xy=np.array([0.2, -1.55]), heading=np.pi / 2, z=STAND_Z, arms=0.0, spin=0.0, neck=0.0, phase='waiting')
+        st.update(xy=np.array([0.2, -1.55]), heading=np.pi / 2, z=STAND_Z, pitch=0.0, arms=0.0, spin=0.0, neck=0.0, phase='waiting')
         self.actions, self.current, self.seg, self.t = [], None, None, 0.0
         self.carried = {}                       # thing -> (arms, offset, rotation)
         self.air, self.back_to, self.clicked, self.me = False, None, None, np.array([0.0, -2.0])
         self.message, self.say, self.look_around = '', [], lambda: []
         self.log, self.info = [], {}            # everything said, and the details of the command being done
         self.last_thing, self.height, self.greeted = None, 1.75, False
-        apply(); self.pose()
+        self.dynamics = Dynamics(m)             # the body with mass, motors and balance
+        self.arm_bodies = [b for b in range(m.nbody) if body_name(b).startswith('arm:')]
+        self.ref, self.fell = None, False       # where the commands want the robot to be
+        self.teleport()
         self.physics = PhysicsWorld(THINGS)
         self.gentle = False                     # a deliberately weak grip
         self.lost = 0.0                         # seconds without any touch on a held thing
@@ -46,9 +48,56 @@ class Robot(Walking, Flying, Hands):
         mujoco.mj_forward(m, d)
 
     def pose_after_move(self):
-        """bring the body to the new place in st"""
+        """bring the body to the new place in st (the test that moves the robot by hand)"""
+        self.teleport()
+
+    def teleport(self):
+        """stand the physical robot where st says, and draw it there"""
+        self.dynamics.reset(st['xy'], st['heading'])
+        self.ref = dict(xy=st['xy'].copy(), z=STAND_Z, heading=st['heading'])
+        st.update(z=STAND_Z, pitch=0.0)
         apply()
+        self.dynamics.show(d)
         self.pose()
+
+    def load(self):
+        """what hangs on the torso without joints: the octopus arms and what they hold"""
+        out = [(float(m.body_mass[b]), d.xpos[b]) for b in self.arm_bodies]
+        return out + [(WEIGHTS.get(thing.name, 0.3), thing.pos) for thing in self.carried]
+
+    def arrive(self, limit=8.0):
+        """a movement that ends when the body has reached the reference and come to rest"""
+        waited = [0.0]
+        def done(dt):
+            waited[0] += dt
+            r = self.ref
+            return waited[0] > limit or (waited[0] > 0.2 and self.dynamics.settled(r['xy'], r['z'], r['heading']))
+        return None, done
+
+    def push(self):
+        """a shove from the side, to watch the balance work"""
+        if not self.fell:
+            self.dynamics.push()
+
+    def stand_up(self):
+        if not self.fell:
+            self.tell('I am already standing.')
+        else:
+            self.fell, self.air = False, False
+            st.update(z=STAND_Z, arms=0.0, spin=0.0, neck=0.0)
+            self.teleport()
+            self.tell('I cannot get up by myself yet, so the simulation has set me back on my feet.')
+        yield 0.5, lambda t: None
+
+    def notice_fall(self):
+        if self.dynamics.fallen and not self.fell:
+            self.fell = True
+            self.actions.clear()
+            if self.current and hasattr(self.current, 'close'):
+                self.current.close()
+            self.current, self.seg = None, None
+            st.update(phase='fallen', neck=0.0)
+            self.tell('I fell over. Say stand up.')
 
     def feel(self, dt):
         """notice from the fingertip sensors that something has slipped out of a hand"""
@@ -116,7 +165,7 @@ class Robot(Walking, Flying, Hands):
         """after 'stop', or a command that was broken off: end up in a safe, steady pose"""
         yield from ()
         mujoco.mj_forward(m, d)
-        if st['z'] > STAND_Z + 0.02:
+        if self.dynamics.mode == 'air' and st['z'] > STAND_Z + 0.02:
             self.air, self.height = True, float(max(st['z'], 1.6))
             yield vertical(st['z'], self.height, 1.5, 'hovering')
         else:
@@ -126,9 +175,8 @@ class Robot(Walking, Flying, Hands):
             if st['arms'] > 0:
                 u0 = st['arms']
                 yield 3.0 * u0, lambda t: st.update(arms=u0 * (1 - min(t / (3.0 * u0), 1)), phase='folding')
-            q0 = d.qpos[LEGQ].copy()
             st.update(z=STAND_Z, pitch=0.0)
-            yield 0.6, lambda t: d.qpos.__setitem__(LEGQ, q0 + (STAND - q0) * smooth(t / 0.6))
+            yield self.arrive()
         yield from self.carry_pose(self.air, 1.0)
         loose = [a for a in arms.values() if a not in self.busy_arms() and a.u > 0]
         if loose:
@@ -140,14 +188,20 @@ class Robot(Walking, Flying, Hands):
             self.tell('I did not understand that. Say help to hear what I can do.')
             return
         for action, info in todo:
+            if action == 'push':                    # happens at once, whatever else is going on
+                self.push()
+                continue
+            if self.fell and action not in ('stand_up', 'help'):
+                self.tell('I am on the floor. Say stand up.')
+                return
             if action == 'stop':
                 self.actions.clear()
-                if self.current:
+                if self.current and hasattr(self.current, 'close'):
                     self.current.close()
                 self.current, self.seg = self.settle(), None
                 self.tell('Stopping.')
             elif action == 'help':
-                self.tell('Say walk, turn, fly, land, stop, pick up, put down, put on, grip weakly or firmly, bring me, look, or what do you see.')
+                self.tell('Say walk, turn, fly, land, stop, pick up, put down, put on, grip weakly or firmly, bring me, look, push, stand up, or what do you see.')
             else:
                 if self.current and self.current_name == 'wander':        # a new order ends the stroll
                     self.current.close()
@@ -159,7 +213,7 @@ class Robot(Walking, Flying, Hands):
     def start(self, action, info):
         table = dict(pick=self.pick, put_back=self.put_back, put_down=self.put_down, put_on=self.put_on, bring=self.bring, goto=self.goto,
                      go=self.go, wander=self.wander, turn=self.turn, takeoff=self.takeoff, land=self.land, height=self.change_height,
-                     come=self.come, grip=self.grip, look=self.look, where=self.where, see=self.see, holding=self.holding)
+                     come=self.come, stand_up=self.stand_up, grip=self.grip, look=self.look, where=self.where, see=self.see, holding=self.holding)
         self.current_name, self.info = action, info
         return table[action](**info)
 
@@ -167,6 +221,8 @@ class Robot(Walking, Flying, Hands):
         if not self.greeted:
             self.greeted = True
             self.tell('I am ready. What should I do?')
+        # the commands work with the reference pose; everyone else sees where the robot really is
+        st.update(xy=self.ref['xy'].copy(), z=self.ref['z'], heading=self.ref['heading'], pitch=0.0)
         while self.seg is None:
             if self.current is None:
                 if not self.actions:
@@ -176,18 +232,32 @@ class Robot(Walking, Flying, Hands):
                 self.seg, self.t = next(self.current), 0.0
             except StopIteration:
                 self.current = None
+                if self.dynamics.stepping and not self.air:      # finish the steps before calling it done
+                    self.current = iter([self.arrive()])
         if self.seg:
             T, update = self.seg
-            self.t = min(self.t + dt, T)
-            update(self.t)
-            if self.t >= T:
-                self.seg = None
+            if T is None:
+                if update(dt):
+                    self.seg = None
+                elif self.air:
+                    st['angle'] += SPIN * dt
+            else:
+                self.t = min(self.t + dt, T)
+                update(self.t)
+                if self.t >= T:
+                    self.seg = None
         else:
-            st['phase'] = 'hovering' if self.air else 'waiting'
+            st['phase'] = 'fallen' if self.fell else 'hovering' if self.air else 'waiting'
             if self.air:                            # keep the propellers turning
                 st['angle'] += SPIN * dt
+        self.ref = dict(xy=st['xy'].copy(), z=st['z'], heading=st['heading'])
+        self.dynamics.step(dt, (st['xy'], st['z'], st['heading']), st['neck'], st['arms'], st['spin'], self.load())
+        xy, z, heading, pitch = self.dynamics.pose()
+        st.update(xy=xy, z=z, heading=heading, pitch=pitch)
         apply()
+        self.dynamics.show(d)
         self.pose()
         self.physics.step(dt)
         mujoco.mj_forward(m, d)
+        self.notice_fall()
         self.feel(dt)

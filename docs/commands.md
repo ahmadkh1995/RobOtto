@@ -28,6 +28,10 @@ Grip (the banana is held by friction, so this matters)
   grip weakly                too weak for the banana: it slips out
   grip firmly                normal strength again
 
+Balance
+  push (or "shove")          a sudden push from a random side, to watch it recover
+  stand up                   after a fall: puts it back on its feet
+
 Questions and looking
   what do you see     what are you holding     where is the ball
   look left / look right / look at the lamp
