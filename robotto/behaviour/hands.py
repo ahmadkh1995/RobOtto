@@ -53,12 +53,9 @@ class Hands:
         return best
 
     def to_torso(self, world):
-        c, s = np.cos(st['heading']), np.sin(st['heading'])
-        R = np.array([[c, -s, 0], [s, c, 0], [0, 0, 1.0]])
-        base = np.array([st['xy'][0], st['xy'][1], st['z']])
+        """a point of the room, seen from the torso as it is now"""
         mujoco.mj_kinematics(m, d)
-        offset = d.xmat[TORSO].reshape(3, 3).T @ (d.xpos[TORSO] - d.qpos[:3])
-        return R.T @ (world - base) - offset
+        return d.xmat[TORSO].reshape(3, 3).T @ (world - d.xpos[TORSO])
 
     def palm_points(self, held, grip, half, lateral):
         """palm positions (world) to hold something whose grip point is 'grip'"""
@@ -115,6 +112,7 @@ class Hands:
         yield from self.walk_to(pre)
         yield self.walk_straight(pre, ang)
         yield self.walk_straight(p, ang)
+        yield self.arrive()
         self.back_to = pre
 
     def reach(self, held, palms, radius, label, twists=None):

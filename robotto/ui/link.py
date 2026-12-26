@@ -1,6 +1,7 @@
 """The simulation's side of the control centre: starts it, feeds it and collects its commands."""
 import queue
 import multiprocessing as mp
+import numpy as np
 
 from ..config import STAND_Z
 from ..motion.arms import arms
@@ -9,7 +10,8 @@ from .dashboard import run
 
 DOING = dict(pick='Picking up', put_back='Putting back', put_down='Putting down', put_on='Putting on', bring='Bringing', goto='Going to',
              go='Moving', wander='Walking around', turn='Turning', takeoff='Taking off', land='Landing', height='Changing height',
-             come='Coming to you', look='Looking', where='Looking for', see='Looking around', holding='Checking my hands', grip='Changing my grip')
+             come='Coming to you', look='Looking', where='Looking for', see='Looking around', holding='Checking my hands', grip='Changing my grip',
+             stand_up='Standing up')
 
 
 def describe(action, info):
@@ -67,13 +69,20 @@ class Link:
             task = describe(robot.current_name, robot.info)
         else:
             task = 'Hovering, waiting for you' if robot.air else 'Waiting for your command'
+        body = robot.dynamics.body
         detail = 'Right now: ' + st['phase']
+        if not robot.fell:
+            detail += f'  ·  lean {np.degrees(body.tilt()):.0f}°'
+            if st['z'] > STAND_Z + 0.02:
+                detail += f'  ·  motors {robot.dynamics.flyer.thrust.mean() / body.thrust_max:.0%}'
+            else:
+                detail += f'  ·  steps {robot.dynamics.walker.steps_taken}'
         if robot.actions:
             detail += '\nNext: ' + ', then '.join(describe(a, i).lower() for a, i in robot.actions)
         x, y, height, status = position
         sure = dict(tracking='', starting=' (starting)', checking=' (checking)', lost=' (lost)')[status]
         detail += f"\nMy estimate: {x:+.1f}, {y:+.1f} m, height {max(height, 0):.1f} m{sure}"
-        return dict(task=task, detail=detail, mode='Flying' if st['z'] > STAND_Z + 0.02 else 'On the ground',
+        return dict(task=task, detail=detail, mode='Fallen' if robot.fell else 'Flying' if st['z'] > STAND_Z + 0.02 else 'On the ground',
                     holding=', '.join(t.name for t in robot.carried) or 'nothing', grip='weak' if robot.gentle else 'firm',
                     mic=mic.replace('MIC: ', '').capitalize().replace('Listening - speak now', 'LISTENING'),
                     touch={side: robot.physics.touches(side) for side in arms})

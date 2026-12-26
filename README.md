@@ -15,7 +15,7 @@ Its **Map** tab shows the map the robot builds for itself (**SLAM**): walls, fur
 ## What it can do
 
 - **Listen and answer:** "walk to the table and pick up the banana", "fly to the sofa", "what do you see", "stop".
-- **Walk** around furniture on two legs, **unfold** four propeller arms, **fly** and **land**.
+- **Walk** around furniture on two legs, **unfold** four propeller arms, **fly** and **land**, all under physics with its own balance control. Shove it and it steps to catch itself.
 - **Handle objects** with two bendable arms and three-finger hands, also while flying.
 - **Sense** with a head depth camera, a 3D LiDAR, an inertial sensor and a neural network that names what it sees.
 - **Map and localise itself** with its own SLAM, walking or flying, and find itself again after being moved.
@@ -26,12 +26,22 @@ The robot gets noisy sensor readings and nothing else: no position and no object
 
 | Measured in the simulation | With SLAM | Without (odometry alone) |
 |---|---|---|
-| Walking round the room, position error (rms) | 0.6 – 0.8 cm | 36 – 77 cm off at the end |
-| Walking and flying, position error (rms) | 0.9 – 1.1 cm | several metres off at the end |
+| Walking round the room, position error (rms) | 0.5 – 0.8 cm | 16 – 28 cm off at the end |
+| Walking and flying, position error (rms) | about 1.1 cm | several metres off at the end |
 | Picked up and put elsewhere (4 places) | found itself in 3 – 4 s | stays lost |
 | Objects on the map after a walk (30 in the room) | 29 – 30 found; live runs sometimes add an extra box | |
 
 With roughly double the sensor noise the error grows to about 9 cm, and it still tracks. Reproduce with `python tools/evaluate_slam.py`.
+
+## Physics and balance
+
+The body has mass and motors with limited torque. It walks because a balance controller places its feet, and flies because eight propellers carry its weight; if that fails, it falls. Details, measurements and limits: [docs/physics.md](docs/physics.md).
+
+| Measured in the simulation | |
+|---|---|
+| Walking and turning, distance from the target | 1 – 2 cm |
+| Shoves taken while standing (6 directions) | all up to 7 Ns, most up to 9 Ns |
+| Shoves taken while walking | all up to 4 Ns, about 3 in 4 at 5 – 7 Ns |
 
 ## The design (Autodesk Fusion)
 
@@ -106,8 +116,8 @@ robotto/
 │   ├── maths.py            geometry helpers
 │   ├── simulation.py       MuJoCo model and robot state
 │   ├── behaviour/          what each command does: walking, flying, hands
-│   ├── motion/             leg kinematics, walking, flight, octopus arms
-│   ├── physics/            forces on the hands and the banana
+│   ├── motion/             reference movements: walking, flight, octopus arms
+│   ├── physics/            balance, walking and flight of the body; hands and banana
 │   ├── perception/         camera, LiDAR
 │   ├── slam/               sensors, localisation, mapping, object recognition
 │   ├── world/              objects in the room and path finding
@@ -116,8 +126,8 @@ robotto/
 ├── assets/                 scene.xml, arm description, meshes, recognition network
 ├── tools/                  train the network, measure SLAM
 ├── cad/                    Autodesk Fusion model
-├── tests/                  parser, behaviour and SLAM tests
-└── docs/                   commands, SLAM and images
+├── tests/                  parser, behaviour, physics and SLAM tests
+└── docs/                   commands, physics, SLAM and images
 ```
 
 ## Tests
@@ -127,11 +137,11 @@ pip install pytest
 pytest
 ```
 
-The tests run without a window: they check the command parser, a full pick, fly, land and put-down sequence, that a weak grip drops the banana, and that SLAM tracks the robot and finds it again after it has been moved.
+The tests run without a window: they check the command parser, a full pick, fly, land and put-down sequence, that a weak grip drops the banana, that the robot walks to its target, takes a shove, flies and lands on its motors and can fall, and that SLAM tracks the robot and finds it again after it has been moved.
 
 ## What is simulated, and what is not
 
-**Real forces (the hands and the banana).** A second MuJoCo model runs forward in time:
+**Real forces.** Two further MuJoCo models run forward in time: one for the robot's body (above), one for the hands and the banana:
 
 - The banana has mass (0.15 kg) and friction, and gravity acts on it.
 - Each finger joint is driven by a motor with limited torque.
@@ -140,7 +150,8 @@ The tests run without a window: they check the command parser, a full pick, fly,
 
 **Animated only (everything else).**
 
-- Walking and flying are computed poses, with no balance or thrust.
+- The octopus arms move as computed; the body only feels their weight.
+- The balance and flight controllers read the body's true position and speed.
 - The other objects are attached to the hand; they have no weight and cannot slip.
 - The banana collides with the room and the fingers, but not with the arms or the body.
 - Walking to things and picking them up use the simulator's positions, not the robot's own map.
@@ -152,5 +163,4 @@ The tests run without a window: they check the command parser, a full pick, fly,
 1. Give the other objects the same physics as the banana.
 2. A proper two-hand grip on the edges of the book, so that fingers do not pass into it; check the bowl, laptop and other objects too.
 3. Collisions between the banana and the robot's arms and body.
-4. Physics for walking and flying, with balance control.
-5. Learn the grip with deep reinforcement learning.
+4. Learn the grip with deep reinforcement learning.

@@ -15,11 +15,6 @@ qadr = lambda name: m.joint(name).qposadr[0]
 
 PROPS = [(qadr(f'prop{k}{t}'), (1 if (k % 2 == 0) == (t == 'u') else -1)) for k in (1, 2, 3, 4) for t in 'ul']
 
-LEG = ('hip_roll', 'hip_pitch', 'knee', 'ankle_pitch', 'ankle_roll')
-
-LEGQ = [qadr(f'{s}_{j}') for s in ('left', 'right') for j in LEG]
-
-
 st = dict(xy=np.array([0.0, -1.5]), z=STAND_Z, heading=np.pi / 2, pitch=0.0, arms=0.0, spin=0.0, angle=0.0, neck=0.0, phase='waiting')
 
 

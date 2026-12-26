@@ -21,7 +21,7 @@ PICTURES = dict(camera=('Colour camera', 'RealSense D435i'), segment=('Recogniti
                 range=('Range scan', '360°, front centred'))
 COMMANDS = [('Walk to the table', 'walk to the table'), ('Pick up the banana', 'pick up the banana'), ('Take off', 'fly'), ('Land', 'land'),
             ('Look around', 'what do you see'), ('Check hands', 'what are you holding'),
-            ('Gentle grip', 'grip weakly'), ('Firm grip', 'grip firmly')]
+            ('Gentle grip', 'grip weakly'), ('Firm grip', 'grip firmly'), ('Shove (balance test)', 'push'), ('Stand up', 'stand up')]
 
 
 def scale(img, width, height):
@@ -280,9 +280,10 @@ class Dashboard:
             grid.grid_columnconfigure(c, weight=1, uniform='b')
         for n, (label, command) in enumerate(COMMANDS):
             button(grid, label, lambda c=command: self.send(c), font='small', pady=4).grid(row=n // 2, column=n % 2, sticky='ew', padx=3, pady=3)
-        button(grid, 'Help', lambda: self.send('help'), font='small', pady=4).grid(row=4, column=0, sticky='ew', padx=3, pady=3)
+        last = (len(COMMANDS) + 1) // 2
+        button(grid, 'Help', lambda: self.send('help'), font='small', pady=4).grid(row=last, column=0, sticky='ew', padx=3, pady=3)
         button(grid, '■  STOP', lambda: self.send('stop'), '#3a161a', '#ffb4b4', '#5a2027', '#a8434a', 'strong', 3).grid(
-            row=4, column=1, sticky='ew', padx=3, pady=3)
+            row=last, column=1, sticky='ew', padx=3, pady=3)
         self.entry.focus_set()
 
     # ---------------------------------------------------------------- talking to the simulation
@@ -310,7 +311,7 @@ class Dashboard:
         self.chip('mic', mic, GOOD if mic in ('Listening', 'I hear you ...') else BAD if mic == 'Muted' else AMBER)
         self.chip('grip', s['grip'].capitalize(), AMBER if s['grip'] == 'weak' else GOOD)
         self.chip('holding', s['holding'].capitalize(), ACCENT if s['holding'] != 'nothing' else DIM)
-        self.chip('mode', s['mode'], ACCENT if s['mode'] == 'Flying' else GOOD)
+        self.chip('mode', s['mode'], dict(Flying=ACCENT, Fallen=BAD).get(s['mode'], GOOD))
         seconds = int(time.time() - self.started)
         self.chip('time', f'{seconds // 60:02d}:{seconds % 60:02d}', DIM)
         self.map_data = s['map']

@@ -1,4 +1,5 @@
 """Small geometry helpers."""
+import math
 import numpy as np
 import mujoco
 
@@ -16,12 +17,19 @@ heading_vec = lambda a: np.array([np.cos(a), np.sin(a)])
 UP = np.array([0.0, 0, 1])
 
 
+def cross(a, b):
+    """the cross product of two 3-vectors (np.cross is many times slower for a single pair)"""
+    a0, a1, a2 = a
+    b0, b1, b2 = b
+    return np.array([a1 * b2 - a2 * b1, a2 * b0 - a0 * b2, a0 * b1 - a1 * b0])
+
+
 def quat_between(a, b):
-    a, b = a / np.linalg.norm(a), b / np.linalg.norm(b)
-    q = np.array([1 + a @ b, *np.cross(a, b)])
-    if np.linalg.norm(q) < 1e-6:
+    a, b = a / math.sqrt(a @ a), b / math.sqrt(b @ b)
+    q = np.array([1 + a @ b, *cross(a, b)])
+    if q @ q < 1e-12:
         q = np.array([0.0, 1, 0, 0])
-    return q / np.linalg.norm(q)
+    return q / math.sqrt(q @ q)
 
 
 def matrix(q):

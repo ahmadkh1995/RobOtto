@@ -1,0 +1,78 @@
+"""Moves the physical robot after the pose the commands ask for.
+
+The commands move a reference: where the robot should be, how high, which way it faces. Here the body,
+with its mass and motors, follows that reference, on its legs or on its propellers, and the picture is
+then drawn from where the body really is.
+"""
+import numpy as np
+
+from ..maths import smooth, wrap
+from .balance import Walker
+from .body import Body, SIDES, LEG, yaw_matrix
+TUCK = np.array([0.0, 0.0, -0.25, 0.5, -0.25, 0.0])          # legs bent a little in the air
+JOINTS = ([f'{s}_{j}' for s in SIDES for j in LEG] + ['neck_yaw', 'neck_pitch']
+          + [f'arm{k}_{j}' for k in (1, 2, 3, 4) for j in ('swivel', 'fold')])
+
+
+class Dynamics:
+    def __init__(self, picture):
+        """picture: the MuJoCo model that is drawn"""
+        self.body = Body()
+        self.walker, self.flyer = Walker(self.body), Flyer(self.body)
+        self.from_qpos = np.array([self.body.m.joint(n).qposadr[0] for n in JOINTS])
+        self.to_qpos = np.array([picture.joint(n).qposadr[0] for n in JOINTS])
+        self.reset(np.zeros(2), 0.0)
+
+    @property
+    def stepping(self):
+        return self.mode != 'ground' or self.walker.walking
+
+    def pose(self):
+        """where the body is: xy, height, heading, forward lean"""
+        R, p = self.body.rotation(), self.body.position()
+        return p[:2].copy(), float(p[2]), float(np.arctan2(R[1, 0], R[0, 0])), float(-np.arcsin(np.clip(R[2, 0], -1, 1)))
+
+    def settled(self, xy, z, heading):
+        """has the body arrived at this reference and come to rest?"""
+        at, height, facing, _ = self.pose()
+        near = np.linalg.norm(at - xy) < 0.03 and abs(height - z) < 0.04 and abs(wrap(facing - heading)) < 0.06
+        still = np.linalg.norm(self.body.d.qvel[:3]) < 0.08 and self.body.tilt() < 0.1
+        return near and still and (not self.walker.walking if self.mode == 'ground' else self.mode == 'air')
+
+    def show(self, d):
+        """copy the body into the drawn model's state"""
+        d.qpos[:7] = self.body.d.qpos[:7]
+        d.qpos[self.to_qpos] = self.body.d.qpos[self.from_qpos]
+
+    def lift_off(self):
+        body = self.body
+        self.mode, self.landing, self.highest = 'air', 0.0, 0.0
+        self.legs_at_liftoff = {s: body.d.qpos[leg.qadr].copy() for s, leg in body.legs.items()}
+
+    def landing_legs(self):
+        """the leg angles that put both soles flat under the body's weight, the torso level"""
+        body = self.body
+        com = body.centre_of_mass()
+        lean = float((body.rotation().T @ (com - body.position()))[0])
+        out = {}
+        for side, leg in body.legs.items():
+            leg.q = np.array([0.0, 0.0, -0.1, 0.25, -0.15, 0.0])
+            out[side] = leg.solve(np.array([lean, leg.sign * 0.09, -STAND_Z]), yaw_matrix(0.0), 5).copy()
+        return out
+
+    def fly(self, goal, yaw, velocity, rate):
+        body = self.body
+        height = goal[2] - STAND_Z
+        self.flyer.control(goal, yaw, velocity, rate)
+        self.landing += PHYSICS_DT
+        if self.landing > 0.1 or not hasattr(self, 'flat'):
+            self.flat, self.landing = self.landing_legs(), 0.0
+        tuck = smooth(height / 0.3)
+        away = smooth(height / 0.1)                      # leave the floor with the legs as they were
+        self.walker.hold_legs({s: self.legs_at_liftoff[s] * (1 - away) + (self.flat[s] + TUCK * tuck) * away
+                               for s in SIDES})
+        self.highest = max(self.highest, height)
+        if self.highest > 0.03 and height < 0.002 and abs(velocity[2]) < 0.05:       # back down after a flight
+            if body.position()[2] - STAND_Z < 0.015:
+                self.walker.adopt_feet()
+                self.mode, self.lift = 'landing', 1.0
