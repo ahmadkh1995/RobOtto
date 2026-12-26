@@ -2,10 +2,9 @@
 import numpy as np
 import mujoco
 
-from ..config import STAND_Z, FINGER_STRENGTH, WEAK_STRENGTH
+from ..config import STAND_Z, FINGER_STRENGTH, WEAK_STRENGTH, SQUEEZE
 from ..maths import heading_vec
 from ..motion.arms import arms, move, parallel
-from ..physics.world import PHYSICAL
 from ..simulation import m, d, st, TORSO
 from ..world.navigation import route, clearance, surface, rebuild_map
 from ..simulation import body_name
@@ -22,7 +21,7 @@ class Hands:
             return np.array([0.38 if air else 0.42, arm.sign * sep, z])
         if air:
             return np.array([0.30, arm.sign * 0.12, min(0.72, max(0.43, grip_h + 0.37))])
-        return np.array([0.36, arm.sign * 0.18, max(0.28, grip_h + 0.32)])
+        return np.array([0.31, arm.sign * 0.11, max(0.28, grip_h + 0.40)])      # close in, so it clears chair backs
 
     def carry_pose(self, air, T=1.4):
         segs = []
@@ -33,10 +32,12 @@ class Hands:
         if segs:
             yield parallel(*segs)
 
-    def spot_near(self, point, facing, support=None):
+    def spot_near(self, point, facing, angles=None):
         """where to stand, and which way to face, to work at 'point' (x, y)"""
         best = None
-        for k, ang in enumerate(np.radians([90, -90, 0, 180, 45, 135, -45, -135])):
+        if angles is None:
+            angles = np.radians([90, -90, 0, 180, 45, 135, -45, -135])
+        for k, ang in enumerate(angles):
             f = heading_vec(ang)
             for dist in np.arange(0.34, 0.8, 0.03):
                 p = point - f * dist
@@ -75,23 +76,25 @@ class Hands:
 
     def grip_plan(self, thing_name, origin, lo, hi, hands, arm_hint=None):
         """choose arm(s) and a place to stand for something whose base is at 'origin'"""
+        thing = find(thing_name)
         need, grip_h, radius = GRIP[thing_name]
-        hands = 1 if thing_name in PHYSICAL else max(need, hands)     # the banana needs exactly one hand
+        hands = 1 if thing_name == 'banana' else max(need, hands)     # the banana is too small for two hands
         free = [a for a in arms.values() if a not in self.busy_arms()]
         if len(free) < hands:
             return None
-        size = hi - lo
         grip = np.array([(lo[0] + hi[0]) / 2, (lo[1] + hi[1]) / 2, origin[2] + grip_h])
         if thing_name in ('laptop', 'cup'):                 # hold these by the body, not the lid or handle
             grip[:2] = origin[:2]
         options = [free] if hands == 2 else [[a] for a in free]
+        angles = self.pinch_angles(thing) if hands == 2 else None
+        def half_of(lat):                       # two hands: just inside the faces, so the fingers press on them
+            return max(0.055, thing.width(lat) / 2 - 0.006) if hands == 2 else 0.055
         best = None
         for held in options:
             def facing(p, ang):
                 lat = np.array([-np.sin(ang), np.cos(ang), 0])
-                half = max(0.055, float(np.abs(lat) @ size) / 2 - 0.005)
-                return self.reachable(held, self.palm_points(held, grip, half, lat), p, ang)
-            spot = self.spot_near(grip[:2] - (heading_vec(0) * 0), facing)
+                return self.reachable(held, self.palm_points(held, grip, half_of(lat), lat), p, ang)
+            spot = self.spot_near(grip[:2], facing, angles)
             if hands == 1 and spot:                          # one hand: put that shoulder behind the thing
                 a = held[0]
                 left = heading_vec(spot[2] + np.pi / 2)
@@ -103,29 +106,65 @@ class Hands:
             return None
         _, held, (_, p, ang, pre) = best
         lat = np.array([-np.sin(ang), np.cos(ang), 0])
-        half = max(0.055, float(np.abs(lat) @ size) / 2 - 0.005)
         finger = radius if hands == need else 0.02
-        return held, grip, half, lat, finger, p, ang, pre
+        return held, grip, half_of(lat), lat, finger, p, ang, pre
+
+    def pinch_angles(self, thing):
+        """which ways to face so the two hands are on opposite faces of the thing: None for round ones"""
+        x, y = thing.axes()
+        wx, wy = thing.width(x), thing.width(y)
+        if thing.name == 'laptop':                  # by its sides, not front and back where the screen is
+            faces = [x]
+        elif max(wx, wy) < 1.15 * min(wx, wy) and thing.name != 'book':
+            return None
+        else:                                       # across the narrower way if that can be reached
+            faces = [x, y] if wx < wy else [y, x]
+        return [np.arctan2(u[1], u[0]) - np.pi / 2 for f in faces for u in (f, -f)]
+
+    def wrist_turns(self, thing, held, lat):
+        """how to turn each hand before reaching"""
+        if thing.name == 'banana':                  # the single third finger along the way it bends
+            middle = d.geom_xpos[thing.geoms[len(thing.geoms) // 2]]
+            bend = d.geom_xpos[thing.geoms].mean(axis=0) - middle
+            return [a.wrist_turn(np.arctan2(bend[1], bend[0])) for a in held]
+        if len(held) == 2:                          # third finger towards the other hand, where it is tucked away
+            return [a.wrist_turn(np.arctan2(*(-a.sign * lat)[1::-1])) for a in held]
+        x, y = thing.axes()
+        wx, wy = thing.width(x), thing.width(y)
+        if max(wx, wy) < 1.25 * min(wx, wy):
+            return None
+        thin = x if wx < wy else y                  # close the fingers across the thinner way
+        if thing.name == 'bag':
+            thin = x if wx > wy else y              # the third finger past the end of the handle, two round its sides
+        return [min((a.wrist_turn(np.arctan2(u[1], u[0])) for u in (thin, -thin)), key=abs) for a in held]
 
     def approach(self, plan):
         held, grip, half, lat, finger, p, ang, pre = plan
         yield from self.walk_to(pre)
+        yield self.arrive()                 # come to rest before turning and stepping in
         yield self.walk_straight(pre, ang)
+        yield self.arrive()
         yield self.walk_straight(p, ang)
         yield self.arrive()
         self.back_to = pre
 
+    def at(self, point):
+        """a point of the room as the arms need it, followed while the body shifts under them"""
+        return lambda: self.to_torso(point)
+
     def reach(self, held, palms, radius, label, twists=None):
-        """both of these are computed now that the robot is standing in place"""
-        low = [self.to_torso(p) for p in palms]
-        for a, q in zip(held, low):
+        """open hands above, then straight down"""
+        above = [p + np.array([0, 0, 0.13]) for p in palms]
+        for a, p in zip(held, above):
             if a.u < 0.01:
-                a.target = q + [0, 0, 0.13]
-        yield parallel(*(move(a, 2.2, target=q + [0, 0, 0.13], u=1.0, radius=radius + 0.035, twist=t, label=label)
-                         for a, q, t in zip(held, low, twists or [0.0] * len(held))))
-        yield parallel(*(move(a, 1.1, target=q, label=label) for a, q in zip(held, low)))
+                a.target = self.to_torso(p)
+        yield parallel(*(move(a, 2.2, target=self.at(p), u=1.0, radius=radius + 0.035, twist=t, label=label)
+                         for a, p, t in zip(held, above, twists or [0.0] * len(held))))
+        yield parallel(*(move(a, 1.1, target=self.at(p), label=label) for a, p in zip(held, palms)))
 
     def arm_home(self, held):
+        for a in held:
+            a.tuck = False
         yield parallel(*(move(a, 2.0, u=0.0, radius=0.03, twist=0.0, label='arms going home') for a in held))
         for a in held:
             a.radius = None
@@ -156,32 +195,34 @@ class Hands:
             held, grip, half, lat, finger = plan[:5]
             self.tell(f'Picking up the {name}' + (' with both hands.' if len(held) == 2 else '.'))
             yield from self.approach(plan)
-            twists = None
-            if thing.name in PHYSICAL:              # aim at the middle of it and turn the wrist to suit
-                middle = thing.geoms[len(thing.geoms) // 2]
-                grip = d.geom_xpos[middle].copy()
-                bend = d.geom_xpos[thing.geoms].mean(axis=0) - grip     # the ends curve this way
-                twists = [a.wrist_turn(np.arctan2(bend[1], bend[0])) for a in held]
-            yield from self.reach(held, self.palm_points(held, grip, half, lat), finger, f'reaching for the {name}', twists)
-            if thing.name in PHYSICAL:              # close as far as the motors can, then feel
-                torque = WEAK_STRENGTH if self.gentle else FINGER_STRENGTH
-                for a in held:
-                    self.physics.set_strength(a.side, torque)
-                yield parallel(*(move(a, 0.9, radius=0.0, label=f'gripping the {name}') for a in held))
-                yield 0.3, lambda t: None
-                if sum(f > 0.02 for a in held for f in self.physics.touches(a.side)) < 1:
-                    self.tell(f'I do not feel the {name}. I missed it.')
-                    yield from self.arm_home(held)
-                    continue
-            else:
-                yield parallel(*(move(a, 0.9, radius=finger + 0.003, label=f'gripping the {name}') for a in held))
+            if thing.name == 'banana':              # aim at the middle of it, not the middle of its box
+                grip = d.geom_xpos[thing.geoms[len(thing.geoms) // 2]].copy()
+            twists = self.wrist_turns(thing, held, lat)
+            for a in held:
+                a.tuck = len(held) == 2 or thing.name == 'bag'     # between the handle's ends there is room for two fingers
+            palms = self.palm_points(held, grip, half, lat)
+            yield from self.reach(held, palms, finger, f'reaching for the {name}', twists)
+            torque = WEAK_STRENGTH if self.gentle else FINGER_STRENGTH          # close as far as the motors can, then feel
+            for a in held:
+                self.physics.set_strength(a.side, torque)
+            past = -0.03 if len(held) == 2 else -0.02       # aim past the middle, so the fingers keep pressing
+            yield parallel(*(move(a, 0.9, target=self.at(p), radius=past, label=f'gripping the {name}') for a, p in zip(held, palms)))
+            if len(held) == 2 and thing.name != 'pillow':   # then press the hands together a little (the round pillow would pop out)
+                palms = self.palm_points(held, grip, half - SQUEEZE, lat)
+            yield parallel(*(move(a, 0.3, target=self.at(p), label=f'gripping the {name}') for a, p in zip(held, palms)))
+            if not any(self.physics.grasp(a.side, thing) for a in held):
+                self.tell(f'I do not feel the {name}. I missed it.')
+                yield from self.arm_home(held)
+                continue
             self.pose()
             P, F = self.frame(held)
             self.carried[thing] = (held, F.T @ (thing.pos - P), F.T @ d.xmat[thing.body].reshape(3, 3))
             self.last_thing = name
             rebuild_map(skip=self.carried)
-            yield parallel(*(move(a, 1.1, target=a.target + [0, 0, 0.15], label=f'lifting the {name}') for a in held))
+            yield parallel(*(move(a, 1.1, target=self.at(p + np.array([0, 0, 0.15])), label=f'lifting the {name}')
+                             for a, p in zip(held, palms)))
             yield from self.step_back()             # clear of the furniture before the arms move again
+            yield self.arrive()                     # and at rest, so what hangs from the hand does not swing
             yield from self.carry_pose(False)
 
     def choose_carried(self, names):
@@ -190,7 +231,7 @@ class Hands:
             self.tell('I am not holding that.' if self.carried else 'I am not holding anything.')
         return chosen
 
-    def set_down(self, thing, origin, quat, plan_hint=None):
+    def set_down(self, thing, origin, plan_hint=None):
         """the robot is standing in place: lower the thing to 'origin', let go, arms home"""
         if thing not in self.carried:
             return
@@ -204,24 +245,23 @@ class Hands:
         h = st['heading']
         lat = np.array([-np.sin(h), np.cos(h), 0])
         half = abs(held[0].target[1] - held[-1].target[1]) / 2
-        palms = [self.to_torso(p) for p in self.palm_points(held, grip, half, lat)]
-        yield parallel(*(move(a, 1.6, target=q + [0, 0, 0.13], label=f'putting down the {thing.name}') for a, q in zip(held, palms)))
-        yield parallel(*(move(a, 1.1, target=q, label=f'putting down the {thing.name}') for a, q in zip(held, palms)))
-        self.carried.pop(thing, None)
-        if thing.name not in PHYSICAL:              # physical things just fall into place when let go
-            d.mocap_pos[thing.mocap], d.mocap_quat[thing.mocap] = origin, quat
+        palms = self.palm_points(held, grip, half, lat)
+        above = [p + np.array([0, 0, 0.13]) for p in palms]
+        yield parallel(*(move(a, 1.6, target=self.at(p), label=f'putting down the {thing.name}') for a, p in zip(held, above)))
+        yield parallel(*(move(a, 1.1, target=self.at(p), label=f'putting down the {thing.name}') for a, p in zip(held, palms)))
+        self.carried.pop(thing, None)               # once let go it falls into place by itself
         mujoco.mj_forward(m, d)
         rebuild_map(skip=self.carried)
         radius = GRIP[thing.name][2]
-        yield parallel(*(move(a, 0.7, radius=radius + 0.035, label='letting go') for a in held))
-        yield parallel(*(move(a, 0.9, target=q + [0, 0, 0.14], label='letting go') for a, q in zip(held, palms)))
+        yield parallel(*(move(a, 0.7, target=self.at(p), radius=radius + 0.035, label='letting go') for a, p in zip(held, palms)))
+        yield parallel(*(move(a, 0.9, target=self.at(p + np.array([0, 0, 0.14])), label='letting go') for a, p in zip(held, palms)))
         yield from self.arm_home(held)
 
     def put_back(self, things):
         for thing in self.choose_carried(things):
             yield from self.land()
             yield from self.step_back()
-            origin, quat = thing.home
+            origin = thing.home[0]
             held = self.carried[thing][0]
             lo, hi = thing.box()
             grip = origin + [0, 0, GRIP[thing.name][1]]
@@ -236,7 +276,7 @@ class Hands:
             self.tell(f'Putting the {thing.name} back.')
             yield from self.approach((None, None, None, None, None, spot[1], spot[2], spot[3]))
             if thing in self.carried:
-                yield from self.set_down(thing, origin, quat)
+                yield from self.set_down(thing, origin)
 
     def place_ahead(self, thing, support=None):
         """a free spot just in front of the robot: (x, y, z) or None"""
@@ -265,7 +305,7 @@ class Hands:
                 self.tell('There is no flat free space in front of me.')
                 return
             self.tell(f'Putting down the {thing.name}.')
-            yield from self.set_down(thing, origin, thing.home[1])
+            yield from self.set_down(thing, origin)
 
     def put_on(self, support, things):
         sup = find(support)
@@ -301,7 +341,7 @@ class Hands:
             if origin is None:
                 self.tell(f'There is no free space on the {support}.')
                 return
-            yield from self.set_down(thing, origin, thing.home[1])
+            yield from self.set_down(thing, origin)
 
     def bring(self, things, hands):
         if things:

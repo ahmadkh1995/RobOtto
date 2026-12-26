@@ -31,6 +31,7 @@ class Arm:
         self.u, self.target, self.radius = 0.0, self.rest[-1].copy(), None
         self.twist = 0.0                                          # wrist turn about the vertical
         self.actual = None                                        # finger angles reached under physics
+        self.tuck = False                                         # third finger folded out of the way
 
     def tip(self, f, a1, a2):
         R1 = turn(f['axis1'], a1)
@@ -38,12 +39,18 @@ class Arm:
         return pin2 + R1 @ turn(f['axis2'], a2) @ (f['tip'] - f['pin2'])
 
     def angles(self, f):
-        """finger joint angles that put the tip 'radius' away from the middle of the hand"""
+        """finger joint angles that put the tip 'radius' away from the middle of the hand,
+        or that far past it when 'radius' is below zero"""
+        if self.tuck and f is self.fingers[2]:
+            return f['open1'] * 2.4, -f['open2'] * 0.2
         if self.radius is None:
             return 0.0, 0.0
         palm = self.rest[-1]
+        out = f['pin1'] - palm
+        out = out - self.hand * (out @ self.hand)
+        out /= np.linalg.norm(out)
         best = min(np.linspace(-0.7, 1.5, 111), key=lambda x: abs(
-            np.linalg.norm(np.cross(self.tip(f, f['open1'] * x, -f['open2'] * 0.45 * x) - palm, self.hand)) - self.radius))
+            (self.tip(f, f['open1'] * x, -f['open2'] * 0.45 * x) - palm) @ out - self.radius))
         return f['open1'] * best, -f['open2'] * 0.45 * best
 
     def wrist_turn(self, toward):
@@ -93,13 +100,15 @@ arms = {side: Arm(side) for side in ('left', 'right')}
 
 
 def move(arm, T, target=None, u=None, radius=None, twist=None, label=''):
+    """target: a point seen from the torso, or a function giving it afresh at every moment"""
     memo = {}
     def update(t):
         if not memo:
             memo.update(target=arm.target.copy(), u=arm.u, radius=arm.radius, twist=arm.twist)
         x = smooth(t / T)
         if target is not None:
-            arm.target = memo['target'] + (target - memo['target']) * x
+            goal = target() if callable(target) else target
+            arm.target = memo['target'] + (goal - memo['target']) * x
         if u is not None:
             arm.u = memo['u'] + (u - memo['u']) * min(t / T, 1)
         if twist is not None:

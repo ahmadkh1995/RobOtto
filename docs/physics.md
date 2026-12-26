@@ -48,8 +48,8 @@ about 5 cm/s.
 
 | Shove | 4 Ns | 5 Ns | 6 Ns | 7 Ns | 8 Ns | 9 Ns |
 |---|---|---|---|---|---|---|
-| Standing: stayed up | 12 of 12 | 12 of 12 | 12 of 12 | 12 of 12 | 10 of 12 | 10 of 12 |
-| Walking: stayed up | 12 of 12 | 10 of 12 | 9 of 12 | 9 of 12 | 6 of 12 | 4 of 12 |
+| Standing: stayed up | 12 of 12 | 12 of 12 | 12 of 12 | 12 of 12 | 12 of 12 | 12 of 12 |
+| Walking: stayed up | 12 of 12 | 12 of 12 | 11 of 12 | 11 of 12 | 10 of 12 | 10 of 12 |
 
 Walking, turning and stepping sideways end within 1 or 2 cm of the target. The **Shove** button gives
 5 Ns in a random direction.
@@ -61,8 +61,8 @@ Walking, turning and stepping sideways end within 1 or 2 cm of the target. The *
   and bearing in the CAD model are placeholder shapes, not chosen parts.
 - **The controllers read the body's true state** from the simulator. A real robot has to estimate it
   from its inertial sensor and joint encoders.
-- **The octopus arms and carried things are weights only.** They act on the torso where they are, but
-  have no joints, motors or collisions in this model.
+- **The octopus arms and carried things are one mass on the torso**, with its weight and inertia,
+  but no joints, motors or collisions in this model.
 - **It cannot get up.** After a fall, "stand up" puts it back on its feet; that is a reset, not a movement.
 - **Ideal motors.** No backlash, delay or heating in the joints.
 - **Flat floor** only.

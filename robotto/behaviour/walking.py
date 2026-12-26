@@ -2,7 +2,7 @@
 import numpy as np
 
 from .. import simulation
-from ..config import ROOM, STEP, WALK_MARGIN
+from ..config import ROOM, STEP, WALK_MARGIN, CARRY_ROOM
 from ..maths import smooth, wrap, heading_vec
 from ..motion.walking import walk_segment
 from ..simulation import st
@@ -18,6 +18,15 @@ class Walking:
         """leave the furniture the robot walked up to, before going anywhere"""
         if self.back_to is not None and not self.air:
             to, self.back_to = self.back_to, None
+            if self.carried:                    # further, so that what it holds does not hit anything as it turns
+                back = heading_vec(st['heading']) * -1
+                line = [to + back * b for b in np.arange(0.0, 0.5, 0.05)]
+                for i, p in enumerate(line):
+                    if clearance(p) < 0.2:
+                        break
+                    if clearance(p) >= CARRY_ROOM:
+                        to = line[i]
+                        break
             if np.linalg.norm(to - st['xy']) > 0.05:
                 yield self.walk_straight(to, st['heading'])
 

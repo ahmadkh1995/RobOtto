@@ -7,7 +7,7 @@ from ..maths import wrap
 from ..motion.arms import arms
 from ..motion.flight import spin_down, vertical
 from ..physics.dynamics import Dynamics
-from ..physics.world import PhysicsWorld, PHYSICAL
+from ..physics.world import PhysicsWorld
 from ..simulation import m, d, st, apply, body_name
 from ..voice import commands
 from ..world.navigation import rebuild_map
@@ -32,20 +32,13 @@ class Robot(Walking, Flying, Hands):
         self.teleport()
         self.physics = PhysicsWorld(THINGS)
         self.gentle = False                     # a deliberately weak grip
-        self.lost = 0.0                         # seconds without any touch on a held thing
+        self.lost = {}                          # seconds without any touch, for each held thing
 
     def pose(self):
         mujoco.mj_kinematics(m, d)
         for a in arms.values():
             a.apply()
         mujoco.mj_kinematics(m, d)
-        for thing, (held, offset, R) in self.carried.items():
-            if thing.name in PHYSICAL:               # only friction holds these; physics moves them
-                continue
-            P, F = self.frame(held)
-            q = np.zeros(4); mujoco.mju_mat2Quat(q, (F @ R).ravel())
-            d.mocap_pos[thing.mocap], d.mocap_quat[thing.mocap] = P + F @ offset, q
-        mujoco.mj_forward(m, d)
 
     def pose_after_move(self):
         """bring the body to the new place in st (the test that moves the robot by hand)"""
@@ -63,7 +56,9 @@ class Robot(Walking, Flying, Hands):
     def load(self):
         """what hangs on the torso without joints: the octopus arms and what they hold"""
         out = [(float(m.body_mass[b]), d.xpos[b]) for b in self.arm_bodies]
-        return out + [(WEIGHTS.get(thing.name, 0.3), thing.pos) for thing in self.carried]
+        for thing, (held, _, _) in self.carried.items():     # carried weight hangs at the hands
+            out.append((WEIGHTS[thing.name], np.mean([d.xpos[m.body(f'arm:{a.side}_palm').id] for a in held], axis=0)))
+        return out
 
     def arrive(self, limit=8.0):
         """a movement that ends when the body has reached the reference and come to rest"""
@@ -102,13 +97,10 @@ class Robot(Walking, Flying, Hands):
     def feel(self, dt):
         """notice from the fingertip sensors that something has slipped out of a hand"""
         for thing, (held, _, _) in list(self.carried.items()):
-            if thing.name not in PHYSICAL:
-                continue
-            touching = any(f > 0.02 for a in held for f in self.physics.touches(a.side))
-            self.lost = 0.0 if touching else self.lost + dt
-            if self.lost > 0.3:
-                del self.carried[thing]
-                self.lost = 0.0
+            touching = any(self.physics.grasp(a.side, thing) for a in held)
+            self.lost[thing] = 0.0 if touching else self.lost.get(thing, 0.0) + dt
+            if self.lost[thing] > 0.3:
+                del self.carried[thing], self.lost[thing]
                 for a in held:
                     a.radius = 0.04
                 rebuild_map(skip=self.carried)
@@ -148,15 +140,14 @@ class Robot(Walking, Flying, Hands):
         """how hard the finger motors may push; it applies at once to what is in the hands"""
         self.gentle = weak
         for thing, (held, _, _) in self.carried.items():
-            if thing.name in PHYSICAL:
-                for a in held:
-                    self.physics.set_strength(a.side, WEAK_STRENGTH if weak else FINGER_STRENGTH)
+            for a in held:
+                self.physics.set_strength(a.side, WEAK_STRENGTH if weak else FINGER_STRENGTH)
         self.tell('My grip is weak now.' if weak else 'My grip is firm now.')
         yield 0.1, lambda t: None
 
     def holding(self):
         names = [t.name for t in self.carried]
-        felt = sum(f > 0.02 for t, (held, _, _) in self.carried.items() if t.name in PHYSICAL for a in held for f in self.physics.touches(a.side))
+        felt = sum(self.physics.grasp(a.side, t) for t, (held, _, _) in self.carried.items() for a in held)
         feel = f' I can feel it with {felt} fingertips.' if felt else ''
         self.tell('I am holding the ' + ' and the '.join(names) + '.' + feel if names else 'I am not holding anything.')
         yield 0.1, lambda t: None
