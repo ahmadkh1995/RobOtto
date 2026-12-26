@@ -172,9 +172,9 @@ class Body:
     def set_thrusts(self, thrusts):
         self.d.ctrl[self.rotor_ids] = thrusts
 
-    def set_neck(self, yaw):
+    def set_neck(self, yaw, nod=0.0):
         self.d.ctrl[self.actuator['neck_yaw']] = yaw
-        self.d.ctrl[self.actuator['neck_pitch']] = HEAD_DOWN
+        self.d.ctrl[self.actuator['neck_pitch']] = HEAD_DOWN + nod
 
     def set_propeller_arms(self, angles):
         for name, angle in angles.items():

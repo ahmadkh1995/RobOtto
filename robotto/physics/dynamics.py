@@ -75,7 +75,7 @@ class Dynamics:
 
     # ---- time -----------------------------------------------------------------------------------------
 
-    def step(self, dt, reference, neck, arms, spin, load):
+    def step(self, dt, reference, neck, arms, spin, load, nod=0.0):
         """reference: (xy, z, heading) asked for now. load: [(kg, place)] of what hangs on the torso."""
         xy, z, heading = reference
         goal = np.array([xy[0], xy[1], z], float)
@@ -88,7 +88,7 @@ class Dynamics:
         rate = float(np.clip(rate, -1.5, 1.5))
         body = self.body
         body.set_load(load, dt)
-        body.set_neck(neck)
+        body.set_neck(neck, nod)
         body.set_propeller_arms(arm_angles(arms))
         if self.mode == 'ground' and not self.fallen and spin > 0.9 and z > STAND_Z + 0.002:
             self.lift_off()
