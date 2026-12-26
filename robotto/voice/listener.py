@@ -65,7 +65,7 @@ def main():
     cutter = Cutter()
     say('STATUS', 'LISTENING - SPEAK NOW')
     meter, count, muted = Meter(), 0, False
-    flag = os.environ.get('robotto_MUTE', '')             # this file exists while the user has muted the microphone
+    flag = os.environ.get('ROBOTTO_MUTE', '')             # this file exists while the user has muted the microphone
     while True:
         block, now = sound.get()
         if os.path.exists(flag):                            # muted: the sound is thrown away unheard

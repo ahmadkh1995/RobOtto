@@ -124,7 +124,7 @@ class Dashboard:
     def __init__(self, inbox, events, outbox):
         self.inbox, self.events, self.outbox = inbox, events, outbox
         self.root = root = tk.Tk()
-        root.title('robotto - Control centre')
+        root.title('RobOtto - Control centre')
         root.configure(bg=BG)
         theme.load_fonts(root)
         width, height = min(1600, int(root.winfo_screenwidth() * 0.94)), min(960, int(root.winfo_screenheight() * 0.88))
@@ -148,7 +148,7 @@ class Dashboard:
         tk.Frame(self.root, bg=LINE, height=1).grid(row=1, column=0, columnspan=2, sticky='ew')
         self.logo = photo(logo())
         tk.Label(bar, image=self.logo, bg=PANEL, bd=0).pack(side='left', padx=(14, 10), pady=10)
-        tk.Label(bar, text='robotto', bg=PANEL, fg=TEXT, font=FONTS['brand']).pack(side='left')
+        tk.Label(bar, text='RobOtto', bg=PANEL, fg=TEXT, font=FONTS['brand']).pack(side='left')
         tk.Frame(bar, bg=LINE, width=1, height=22).pack(side='left', padx=14)
         tk.Label(bar, text='CONTROL CENTRE', bg=PANEL, fg=DIM, font=FONTS['caps']).pack(side='left')
 
@@ -298,7 +298,7 @@ class Dashboard:
 
     def say(self, who, text):
         self.chat.configure(state='normal')
-        name = 'ROBOT' if who == 'robot' else 'YOU'
+        name = 'RobOtto' if who == 'robot' else 'YOU'
         self.chat.insert('end', f"{name}  ·  {time.strftime('%H:%M')}\n", who + '_name')
         self.chat.insert('end', text + '\n', who)
         self.chat.configure(state='disabled')

@@ -17,7 +17,7 @@ class Voice:
         self.flag = os.path.join(tempfile.gettempdir(), f'robotto_mute_{os.getpid()}')
         self.remove_flag()
         self.ears = subprocess.Popen([sys.executable, '-u', '-m', 'robotto.voice.listener'], cwd=ROOT, stdout=subprocess.PIPE, text=True, errors='replace',
-                                     env=dict(os.environ, robotto_MUTE=self.flag))
+                                     env=dict(os.environ, ROBOTTO_MUTE=self.flag))
         threading.Thread(target=self.listen, daemon=True).start()
         threading.Thread(target=self.keyboard, daemon=True).start()
 
@@ -78,7 +78,7 @@ class Voice:
             self.speaking, self.spoke[-1][1] = None, time.time()
         if robot.say and not self.speaking:
             text = robot.say.pop(0)
-            print('ROBOT:', text)
+            print('RobOtto:', text)
             if self.shell:
                 self.spoke = self.spoke[-5:] + [[time.time(), 1e12]]
                 safe = text.replace("'", '')

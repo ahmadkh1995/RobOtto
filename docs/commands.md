@@ -1,6 +1,6 @@
 # Voice and typed commands
 
-Speak, or type the same words in the terminal window.
+Speak, or type the same words in the terminal window. The robot is called **RobOtto**; you can start a command with its name ("Otto, walk to the table"), but you do not have to.
 
 ```text
 Moving
@@ -38,6 +38,7 @@ Questions and looking
 
 Any time
   stop           help
+  Otto           what is your name
 
 Two commands in one:  "walk to the table and pick up the banana"
 Things it can lift:   banana apple orange cup bottle phone book bowl laptop

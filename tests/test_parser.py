@@ -16,3 +16,13 @@ def test_understood(text):
 
 def test_two_commands_in_one_sentence():
     assert len(actions('walk to the table and pick up the banana')) == 2
+
+
+@pytest.mark.parametrize('name', ['Otto, ', 'hey Otto ', 'RobOtto, ', 'Rob Otto ', 'auto, '])
+def test_called_by_name(name):
+    assert parse(name + 'walk to the table') == parse('walk to the table')
+
+
+def test_name():
+    assert actions('Otto') == ['hello']
+    assert actions('what is your name?') == actions('who are you') == ['name']

@@ -2,7 +2,7 @@
 
 > Built on 25 and 26 December 2026. The Git history was reorganised by feature afterwards.
 
-A walking and flying robot with two octopus-style arms. It is designed in Autodesk Fusion and driven by voice in a MuJoCo living room.
+**RobOtto** (say "Otto") is a walking and flying robot with two octopus-style arms. It is designed in Autodesk Fusion and driven by voice in a MuJoCo living room.
 
 <p><img src="docs/images/control_centre.png" alt="The control centre window with camera, recognition, depth, LiDAR and touch panels, the conversation and command buttons"></p>
 
@@ -101,7 +101,7 @@ The full model is in [`cad/robotto.f3d`](cad/robotto.f3d).
 ```bash
 python -m venv .venv && source .venv/bin/activate
 pip install -r requirements.txt
-python -m RobOtto          # on macOS: mjpython -m RobOtto
+python -m robotto          # on macOS: mjpython -m robotto
 ```
 
 Linux also needs PortAudio for the microphone and Tk for the control centre (`sudo apt install libportaudio2 python3-tk`). Spoken replies are Windows only. macOS has not been tried.
@@ -111,11 +111,11 @@ Say or type a command. The full list is in [docs/commands.md](docs/commands.md).
 ## Project layout
 
 ```text
-robotto/
+RobOtto/
 ├── run.bat                 start on Windows
 ├── scripts/setup.bat       one-time setup
 ├── requirements.txt
-├── robotto/                 the Python package  (python -m RobOtto)
+├── robotto/                 the Python package  (python -m robotto)
 │   ├── app.py              main loop: MuJoCo window and control centre
 │   ├── config.py           paths and tuning numbers
 │   ├── maths.py            geometry helpers

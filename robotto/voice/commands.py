@@ -14,13 +14,15 @@ VERBS = dict(walk='walk walking walked wok', go='go goes', move='move', fly='fly
 VERB = {w: k for k, v in VERBS.items() for w in v.split()}
 OTHER = ('forward forwards ahead straight back backward backwards left right up down higher lower around there here me home it them that this '
          'both two hand hands arm arms and then with to towards toward the a an on onto in into meter meters metre metres step steps degrees '
-         'one three four five half what do you see holding where is are red blue off of again more bit little all everything can please robot').split()
+         'one three four five half what do you see holding where is are red blue off of again more bit little all everything can please robot your name who').split()
 KNOWN = set(WORDS) | set(VERB) | set(OTHER)
 WEAK = 'weak weakly weaker gently gentle softly loose loosely loosen'.split()
 STRONG = 'strong strongly stronger firm firmly tight tightly tighter'.split()
 KNOWN |= set(WEAK) | set(STRONG) | {'grip'}
 NUMBERS = dict(a=1, an=1, one=1, two=2, three=3, four=4, five=5, half=0.5, ten=10, ninety=90)
-PROMPT = ('Robot voice commands: walk forward, walk to the table, turn left, stop, take off, fly to the sofa, land, '
+# what people call the robot (the speech recogniser often writes "Otto" as "auto")
+NAME = re.compile(r'\b(?:(?:hey|hi|hello|ok|okay)[\s,]+)?(?:rob[\s-]*otto|robot[\s-]*otto|robotto|otto|auto)\b[\s,.!?]*')
+PROMPT = ('Voice commands for the robot RobOtto. Otto, walk forward, walk to the table, turn left, stop, take off, fly to the sofa, land, '
           'pick up the banana with two hands, pick up the apple and the cup, grip weakly, grip firmly, put it on the table, put it back, what do you see.')
 
 
@@ -73,6 +75,12 @@ def amount(ws):
 
 def parse(text):
     """-> list of (action, details)"""
+    text = text.lower()
+    if re.search(r"\b(?:what(?:'s| is) your name|who are you)\b", text):
+        return [('name', {})]
+    text, called = NAME.subn('', text)
+    if called and not re.search(r'[a-z]', text):              # just the name
+        return [('hello', {})]
     result = []
     for ws in clauses(words_of(text)):
         verbs = [VERB[w] for w in ws if w in VERB]

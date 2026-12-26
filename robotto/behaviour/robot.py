@@ -182,7 +182,7 @@ class Robot(Walking, Flying, Hands):
             if action == 'push':                    # happens at once, whatever else is going on
                 self.push()
                 continue
-            if self.fell and action not in ('stand_up', 'help'):
+            if self.fell and action not in ('stand_up', 'help', 'name', 'hello'):
                 self.tell('I am on the floor. Say stand up.')
                 return
             if action == 'stop':
@@ -191,6 +191,10 @@ class Robot(Walking, Flying, Hands):
                     self.current.close()
                 self.current, self.seg = self.settle(), None
                 self.tell('Stopping.')
+            elif action == 'name':
+                self.tell('My name is RobOtto. You can call me Otto.')
+            elif action == 'hello':
+                self.tell('Yes? What should I do?')
             elif action == 'help':
                 self.tell('Say walk, turn, fly, land, stop, pick up, put down, put on, grip weakly or firmly, bring me, look, push, stand up, or what do you see.')
             else:
@@ -211,7 +215,7 @@ class Robot(Walking, Flying, Hands):
     def step(self, dt):
         if not self.greeted:
             self.greeted = True
-            self.tell('I am ready. What should I do?')
+            self.tell('I am RobOtto. What should I do?')
         # the commands work with the reference pose; everyone else sees where the robot really is
         st.update(xy=self.ref['xy'].copy(), z=self.ref['z'], heading=self.ref['heading'], pitch=0.0)
         while self.seg is None:
